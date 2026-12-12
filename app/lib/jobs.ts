@@ -22,6 +22,10 @@ const NOTHING_FOUND = "Nothing found under this name";
 
 const IGDB_RATE_LIMIT_PAUSE_MS = 250;
 
+// How long after the last ROM arrives to start without being asked. Long
+// enough that a folder sent over a slow connection is still one import.
+const UNASKED_START_MS = 60_000;
+
 // Only one import may run at a time: two would both pick up the same waiting
 // ROMs and add each game twice.
 let current = remember("import", () => ({
@@ -30,6 +34,7 @@ let current = remember("import", () => ({
   problem: null as string | null,
   /** Jobs from here on belong to the import being shown. */
   firstJobId: null as number | null,
+  unaskedStart: undefined as NodeJS.Timeout | undefined,
 }));
 
 export type ImportStatus = {
@@ -44,6 +49,11 @@ export type ImportStatus = {
   withoutDetails: string[];
 };
 
+/**
+ * Keep an uploaded ROM until it's looked up. /processing-status starts on them
+ * as soon as it opens. If it never does, they're started on here: nobody's
+ * games should depend on a page having opened.
+ */
 export async function queueRom(rom: Rom) {
   await prisma.metadataJob.create({
     data: {
@@ -55,6 +65,16 @@ export async function queueRom(rom: Rom) {
       status: "PENDING",
     },
   });
+  clearTimeout(current.unaskedStart);
+  current.unaskedStart = setTimeout(startUnasked, UNASKED_START_MS);
+  current.unaskedStart.unref();
+}
+
+/** For when nobody is waiting on an answer, so a failure is only logged. */
+export function startUnasked() {
+  startImport().catch((error) =>
+    console.error("Couldn't start on the waiting ROMs:", error)
+  );
 }
 
 /** File names already in the library or on their way into it. */

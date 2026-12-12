@@ -44,7 +44,10 @@ beforeEach(async () => {
   await prisma.game.deleteMany();
   await prisma.metadataJob.deleteMany();
 });
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("adding uploaded ROMs to the library", () => {
   it("finds a game's art, genres and details", async () => {
@@ -187,6 +190,20 @@ describe("adding uploaded ROMs to the library", () => {
     await importToFinish();
 
     expect(await libraryTitles()).toEqual(["One", "Two"]);
+  });
+
+  it("starts by itself when nobody opens the status page", async () => {
+    fakeIgdb([]);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await upload("One.gba", "Two.gba");
+    expect(await libraryTitles()).toEqual([]);
+
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+    let status = await importToFinish();
+
+    expect(await libraryTitles()).toEqual(["One", "Two"]);
+    expect(status.added).toBe(2);
   });
 
   it("carries on with a game the server stopped in the middle of", async () => {

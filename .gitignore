@@ -23,3 +23,6 @@ scratch.md
 
 # Prisma generated client
 app/generated/
+
+# What a failed browser test looked like
+__screenshots__/

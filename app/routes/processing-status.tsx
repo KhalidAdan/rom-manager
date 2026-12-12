@@ -29,7 +29,7 @@ import {
   useRevalidator,
 } from "react-router";
 
-/** Opening this page is what starts the import, if any ROMs are waiting. */
+/** Opening this page starts on any waiting ROMs, without the usual minute's wait. */
 export async function loader({ request }: LoaderFunctionArgs) {
   await requireAdmin(request);
   let status = await importStatus();
