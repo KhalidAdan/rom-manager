@@ -30,9 +30,8 @@ function prettifyROMTitles(filePath: string): string {
   if (!fileName) {
     throw new Error("Invalid file path");
   }
-  // Remove file extension, remove any parentheses or their content, capitalize
-  let title = fileName.replace(/\.[^/.]+$/, "");
-  title = title.replace(/\(.*?\)|\[.*?\]/g, "").trim();
+  // Remove any parentheses and their content, and capitalize
+  let title = fileName.replace(/\(.*?\)|\[.*?\]/g, "").trim();
   title = title.replace(
     /\w\S*/g,
     (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()

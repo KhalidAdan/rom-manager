@@ -84,6 +84,29 @@ describe("adding uploaded ROMs to the library", () => {
     expect((await importToFinish()).withoutDetails).toEqual([]);
   });
 
+  it("picks the game with the same name over a sequel IGDB puts first", async () => {
+    fakeIgdb([
+      { name: "Golden Sun: The Lost Age", platform: "GBA" },
+      { name: "Golden Sun", platform: "GBA" },
+    ]);
+    await upload("Golden Sun (USA).gba");
+
+    await startImport();
+    await importToFinish();
+
+    expect(await libraryTitles()).toEqual(["Golden Sun"]);
+  });
+
+  it("keeps the whole name of a game with a full stop in it", async () => {
+    fakeIgdb([]);
+    await upload("Super Mario Bros. Deluxe (USA, Europe).gbc");
+
+    await startImport();
+    await importToFinish();
+
+    expect(await libraryTitles()).toEqual(["Super Mario Bros. Deluxe"]);
+  });
+
   it("adds a game nothing is known about, and says so", async () => {
     fakeIgdb([ADVANCE_WARS]);
     await upload("My Own Hack.gba");
