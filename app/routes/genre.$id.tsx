@@ -40,7 +40,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
   try {
     let { data, eTag, headers } = await withCache<GenreInfo>({
-      key: GENRE_CACHE_KEY(genreId),
+      // stats on this page are the signed-in user's
+      key: GENRE_CACHE_KEY(genreId, user.id),
       cache,
       versionKey: "genreInfo",
       getFreshValue: async () => await getGenreInfo(Number(genreId), user.id),

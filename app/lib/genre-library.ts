@@ -1,10 +1,10 @@
-import { bufferToStringIfExists } from "./fs.server";
+import { getArtIndex } from "./art.server";
 import { prisma } from "./prisma.server";
 
 export type GenreInfo = ReturnType<typeof getGenreInfo>;
 
 export async function getGenreInfo(genreId: number, userId: number) {
-  let [activeGenre, allGenres, gamesInGenre, gameStats] = await Promise.all([
+  let [activeGenre, allGenres, gamesInGenre, gameStats, art] = await Promise.all([
     prisma.genre.findUnique({
       where: { id: genreId },
       include: {
@@ -34,7 +34,6 @@ export async function getGenreInfo(genreId: number, userId: number) {
         id: true,
         title: true,
         summary: true,
-        coverArt: true,
         system: {
           select: {
             title: true,
@@ -54,6 +53,7 @@ export async function getGenreInfo(genreId: number, userId: number) {
         },
       },
     }),
+    getArtIndex(),
   ]);
 
   if (!activeGenre) {
@@ -76,9 +76,9 @@ export async function getGenreInfo(genreId: number, userId: number) {
     ),
 
     Promise.resolve(
-      gamesInGenre.map((game: any) => ({
+      gamesInGenre.map((game) => ({
         ...game,
-        coverArt: bufferToStringIfExists(game.coverArt),
+        coverArt: art.get(game.id)?.cover,
       }))
     ),
   ]);

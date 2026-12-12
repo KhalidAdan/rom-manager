@@ -43,9 +43,7 @@ export function GenreCards({ genres }: { genres: Category[] }) {
                 ></div>
                 <img
                   src={
-                    genre.coverArt
-                      ? `data:image/jpeg;base64,${genre.coverArt}`
-                      : "https://placehold.co/600x600"
+                    genre.coverArt ?? "/art-placeholder.svg"
                   }
                   alt={genre.name}
                   className="grayscale opacity-40 absolute inset-0 w-full h-full object-cover mix-blend-overlay transition-transform duration-200 ease-in-out group-hover:scale-105"

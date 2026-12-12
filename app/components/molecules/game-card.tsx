@@ -21,13 +21,12 @@ export function GameCard({ id, title, coverArt, systemTitle }: GameCardType) {
       >
         <img
           src={
-            coverArt
-              ? `data:image/jpeg;base64,${coverArt}`
-              : "https://placehold.co/400x600"
+            coverArt || "/art-placeholder.svg"
           }
           width={300}
           height={400}
           alt={title}
+          loading="lazy"
           className="transition-transform duration-300 ease-in-out object-cover group-hover:scale-110 h-full"
         />
         <div className="absolute inset-0 bg-linear-to-t from-black via-black/60 to-transparent opacity-0 group-hover:opacity-90 transition-opacity duration-300 p-4">

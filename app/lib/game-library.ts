@@ -1,38 +1,16 @@
-// app/routes/emulator.tsx
-import { bufferToStringIfExists } from "@/lib/fs.server";
 import { prisma } from "@/lib/prisma.server";
-import { User } from "@/generated/prisma/client";
 import { getRandomGame, getTopGenres } from "@/generated/prisma/sql";
+import { getArtIndex } from "./art.server";
+import type { SafeUser } from "./auth/safe-user";
+import { shuffle } from "./utils";
 
 export type GameLibrary = ReturnType<typeof getGameLibrary>;
 export type GameDetails = ReturnType<typeof getGameDetailsData>;
 
-function getDiscoveryQueue(games: any[], topGenres: any[]) {
-  let topGenreIds = topGenres.map((genre) => genre.id);
-  let filteredGames = games.filter((game) =>
-    game.gameGenres.some((gg: any) => topGenreIds.includes(gg.genreId))
-  );
-  let shuffled = filteredGames.sort(() => 0.5 - Math.random());
-  return shuffled.slice(0, 3);
-}
-
 async function getLastPlayedGame(
   userId: number,
-  filterIncompleteGame: boolean
+  includeMissingBackground: boolean
 ) {
-  let andFilter = [
-    ...(filterIncompleteGame
-      ? [
-          {
-            game: {
-              backgroundImage: {
-                not: null,
-              },
-            },
-          },
-        ]
-      : []),
-  ];
   return await prisma.gameStats.findFirst({
     select: {
       game: {
@@ -40,7 +18,6 @@ async function getLastPlayedGame(
           id: true,
           title: true,
           summary: true,
-          backgroundImage: true,
           system: {
             select: {
               title: true,
@@ -50,12 +27,10 @@ async function getLastPlayedGame(
       },
     },
     where: {
-      AND: [
-        {
-          userId,
-        },
-        ...andFilter,
-      ],
+      userId,
+      ...(includeMissingBackground
+        ? {}
+        : { game: { backgroundImage: { not: null } } }),
     },
     orderBy: {
       lastPlayedAt: "desc",
@@ -63,15 +38,14 @@ async function getLastPlayedGame(
   });
 }
 
-export async function getGameLibrary(user: User) {
+export async function getGameLibrary(user: Pick<SafeUser, "id">) {
   let settings = await prisma.settings.findFirstOrThrow();
 
-  let [games, [randomGame], genres, lastPlayedGame] = await Promise.all([
+  let [rows, [randomGame], genres, lastPlayedGame, art] = await Promise.all([
     prisma.game.findMany({
       select: {
         id: true,
         title: true,
-        coverArt: true,
         rating: true,
         summary: true,
         system: {
@@ -92,113 +66,97 @@ export async function getGameLibrary(user: User) {
     ),
     prisma.$queryRawTyped(getTopGenres()),
     getLastPlayedGame(user.id, settings.spotlightIncompleteGame),
+    getArtIndex(),
   ]);
-  let topFiveGenres = genres.slice(0, 5);
-  let discoveryQueue = getDiscoveryQueue(games, topFiveGenres);
 
-  // Parallelize data transformations
-  let [
-    processedGames,
-    processedDiscoveryQueue,
-    processedGenres,
-    processedRandomGame,
-    processedLastPlayedGame,
-  ] = await Promise.all([
-    Promise.all(
-      games.map((game) => ({
-        ...game,
-        coverArt: bufferToStringIfExists(game.coverArt),
-      }))
-    ),
-    Promise.all(
-      discoveryQueue.map((d) => ({
-        ...d,
-        coverArt: bufferToStringIfExists(d.coverArt),
-      }))
-    ),
-    Promise.all(
-      genres.map((genre) => ({
-        ...genre,
-        count: Number(genre.count),
-        coverArt: bufferToStringIfExists(genre.coverArt),
-      }))
-    ),
-    {
-      ...randomGame,
-      backgroundImage: bufferToStringIfExists(randomGame.backgroundImage),
-    },
-    lastPlayedGame
+  let games = rows.map((game) => ({
+    ...game,
+    coverArt: art.get(game.id)?.cover,
+  }));
+  let topGenreIds = new Set(genres.slice(0, 5).map((genre) => genre.id));
+
+  return {
+    games,
+    lastPlayedGame: lastPlayedGame
       ? {
           id: lastPlayedGame.game.id,
           title: lastPlayedGame.game.title,
           summary: lastPlayedGame.game.summary,
           system: lastPlayedGame.game.system.title,
-          backgroundImage: bufferToStringIfExists(
-            lastPlayedGame.game.backgroundImage
-          ),
+          backgroundImage: art.get(lastPlayedGame.game.id)?.background,
         }
       : undefined,
-  ]);
-
-  return {
-    games: processedGames,
-    lastPlayedGame: processedLastPlayedGame,
-    randomGame: processedRandomGame,
+    // undefined on an empty library, or when nothing has background art
+    randomGame: randomGame
+      ? { ...randomGame, backgroundImage: art.get(randomGame.id)?.background }
+      : undefined,
     settings,
-    discoveryQueue: processedDiscoveryQueue,
-    genres: processedGenres,
+    discoveryQueue: shuffle(
+      games.filter((game) =>
+        game.gameGenres.some((gg) => topGenreIds.has(gg.genreId))
+      )
+    ).slice(0, 3),
+    genres: genres.map((genre) => ({
+      id: genre.id,
+      name: genre.name,
+      count: Number(genre.count),
+      coverArt: art.get(genre.gameId)?.cover,
+    })),
   };
 }
 
 export async function getGameDetailsData(id: number) {
-  let game = await prisma.game.findFirst({
-    where: {
-      id,
-    },
-    select: {
-      id: true,
-      title: true,
-      releaseDate: true,
-      backgroundImage: true,
-      summary: true,
-      coverArt: true,
-      borrowVoucher: {
-        select: {
-          id: true,
-          returnedAt: true,
-          expiresAt: true,
-          user: {
-            select: {
-              id: true,
-              email: true,
-              roleId: true,
+  let [game, art, saveCount] = await Promise.all([
+    prisma.game.findFirst({
+      where: {
+        id,
+      },
+      select: {
+        id: true,
+        title: true,
+        fileName: true,
+        releaseDate: true,
+        summary: true,
+        borrowVoucher: {
+          select: {
+            id: true,
+            returnedAt: true,
+            expiresAt: true,
+            user: {
+              select: {
+                id: true,
+                roleId: true,
+              },
+            },
+          },
+        },
+        system: {
+          select: {
+            id: true,
+            title: true,
+          },
+        },
+        gameGenres: {
+          select: {
+            genre: {
+              select: {
+                name: true,
+              },
             },
           },
         },
       },
-      system: {
-        select: {
-          id: true,
-          title: true,
-        },
-      },
-      gameGenres: {
-        select: {
-          genre: {
-            select: {
-              name: true,
-            },
-          },
-        },
-      },
-    },
-  });
+    }),
+    getArtIndex(),
+    prisma.save.count({ where: { gameId: id } }),
+  ]);
 
   if (!game) throw new Error("Where the game at dog?");
 
   return {
     ...game,
-    coverArt: bufferToStringIfExists(game.coverArt),
-    backgroundImage: bufferToStringIfExists(game.backgroundImage),
+    coverArt: art.get(id)?.cover,
+    backgroundImage: art.get(id)?.background,
+    saveCount,
   };
 }

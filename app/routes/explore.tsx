@@ -15,21 +15,25 @@ import RomManager from "@/components/molecules/rom-manager";
 import { requireUser } from "@/lib/auth/auth.server";
 import { withClientCache } from "@/lib/cache/cache.client";
 import { cache, withCache } from "@/lib/cache/cache.server";
-import { CLIENT_CACHE_TTL, EXPLORE_CACHE_KEY } from "@/lib/const";
+import {
+  CLIENT_CACHE_TTL,
+  EXPLORE_CACHE_KEY,
+  EXPLORE_CLIENT_CACHE_KEY,
+} from "@/lib/const";
+import { SYSTEMS } from "@/lib/systems";
 import { ErrorCode } from "@/lib/errors/codes";
 import { ErrorFactory } from "@/lib/errors/factory";
 import { getErrorDetails } from "@/lib/errors/helpers";
 import { GameLibrary, getGameLibrary } from "@/lib/game-library";
-import { DetailsIntent } from "@/lib/intents";
 import { cn } from "@/lib/utils";
 import { hasPermission } from "@/lib/utils.server";
 import { SearchIcon } from "lucide-react";
+import { Fragment } from "react";
 import {
   ClientLoaderFunctionArgs,
   data,
   Link,
   redirect,
-  useFetcher,
   useLoaderData,
 } from "react-router";
 import type { Route } from "./+types/explore";
@@ -48,7 +52,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       eTag,
       headers,
     } = await withCache<GameLibrary>({
-      key: EXPLORE_CACHE_KEY,
+      key: EXPLORE_CACHE_KEY(user.id),
       cache,
       versionKey: "gameLibrary",
       getFreshValue: async () => await getGameLibrary(user),
@@ -114,7 +118,7 @@ export async function clientLoader({
 }: ClientLoaderFunctionArgs) {
   return withClientCache({
     store: "gameLibrary",
-    cacheKey: EXPLORE_CACHE_KEY,
+    cacheKey: EXPLORE_CLIENT_CACHE_KEY,
     ttl: CLIENT_CACHE_TTL,
     serverLoader,
     params,
@@ -122,12 +126,16 @@ export async function clientLoader({
 }
 
 export default function Component() {
-  let fetcher = useFetcher({ key: "update-last-played-game" });
   let data = useLoaderData<typeof loader>();
   if ("error" in data) return <div>Error occurred, {data.error.message}</div>;
 
   let { games, lastPlayedGame, randomGame, settings, discoveryQueue, genres } =
     data;
+  let featuredGame = lastPlayedGame ?? randomGame;
+  let systemRows = SYSTEMS.map(({ title }) => ({
+    title,
+    games: games.filter((rom) => rom.system.title === title),
+  })).filter((row) => row.games.length > 0);
 
   return (
     <main className="bg-black">
@@ -137,7 +145,7 @@ export default function Component() {
             {"{ ROMSTHO }"}
           </h1>
           <div className="hidden md:flex gap-4">
-            {games.length > 0 && (
+            {randomGame && (
               <Dialog>
                 <DialogTrigger asChild>
                   <Button variant="link" className="font-mono italic">
@@ -164,20 +172,6 @@ export default function Component() {
                         buttonVariants({ variant: "default", size: "lg" }),
                         "border-2 border-foreground"
                       )}
-                      onClick={() => {
-                        fetcher.submit(
-                          {
-                            intent: DetailsIntent.UpdateLastPlayed,
-                            gameId: randomGame.id,
-                          },
-                          {
-                            method: "POST",
-                            // explore has no action; this intent lives in
-                            // the details route
-                            action: `/details/${randomGame.system}/${randomGame.id}`,
-                          }
-                        );
-                      }}
                     >
                       Let us handle it
                     </Link>
@@ -195,6 +189,24 @@ export default function Component() {
               <SearchIcon className="h-4 w-4 mr-2" /> Search
             </Link>
             <Link
+              to="/couch"
+              className={cn(
+                buttonVariants({ variant: "link" }),
+                "font-mono italic"
+              )}
+            >
+              Couch mode
+            </Link>
+            <Link
+              to="/saves"
+              className={cn(
+                buttonVariants({ variant: "link" }),
+                "font-mono italic"
+              )}
+            >
+              Cloud saves
+            </Link>
+            <Link
               to="/settings"
               className={cn(
                 buttonVariants({ variant: "link" }),
@@ -207,24 +219,23 @@ export default function Component() {
         </div>
       </div>
       <div className="relative space-y-8 pb-20">
-        <ContinuePlaying
-          lastPlayedGame={lastPlayedGame ?? randomGame}
-          random={lastPlayedGame == undefined}
-        />
-        <RomManager
-          games={games.filter((rom) => rom.system.title === "GBA")}
-          systemTitle={"GBA"}
-        />
-        {settings.showCategoryRecs && <GenreCards genres={genres} />}
-        <RomManager
-          games={games.filter((rom) => rom.system.title === "SNES")}
-          systemTitle={"SNES"}
-        />
-        {settings.showDiscovery && <DiscoveryQueue games={discoveryQueue} />}
-        <RomManager
-          games={games.filter((rom) => rom.system.title === "GBC")}
-          systemTitle={"GBC"}
-        />
+        {featuredGame && (
+          <ContinuePlaying
+            lastPlayedGame={featuredGame}
+            random={lastPlayedGame == undefined}
+          />
+        )}
+        {systemRows.map(({ title, games }, index) => (
+          <Fragment key={title}>
+            <RomManager games={games} systemTitle={title} />
+            {index === 0 && settings.showCategoryRecs && (
+              <GenreCards genres={genres} />
+            )}
+            {index === 1 && settings.showDiscovery && (
+              <DiscoveryQueue games={discoveryQueue} />
+            )}
+          </Fragment>
+        ))}
       </div>
     </main>
   );

@@ -4,7 +4,7 @@ export default flatRoutes({
   ignoredRouteFiles: [
     ".*", // dotfiles
     "**/*.css", // css files
-    "**/*.test.{js,jsx,ts,tsx}", // test files
+    "**/*.{test,spec}.{js,jsx,ts,tsx}", // test files
     "**/__*.*", // __tests__, __mocks__, etc.
     // This is for server-side utilities you want to colocate
     // next to your routes without making an additional

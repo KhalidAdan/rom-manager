@@ -2,8 +2,8 @@ import { buttonVariants } from "@/components/atoms/button";
 import { Input } from "@/components/atoms/input";
 import { GameCard, GameCardSkeleton } from "@/components/molecules/game-card";
 import { SuggestionCard } from "@/components/molecules/suggestion-card";
-import { requireUser } from "@/lib/auth/auth.server";
-import { bufferToStringIfExists } from "@/lib/fs.server";
+import { requireVerifiedUser } from "@/lib/auth/auth.server";
+import { getArtIndex } from "@/lib/art.server";
 import { prisma } from "@/lib/prisma.server";
 import { cn } from "@/lib/utils";
 import { getTopGenres, searchGames } from "@/generated/prisma/sql";
@@ -12,20 +12,25 @@ import { Link, useFetcher, useLoaderData, useSearchParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
 
 async function performSearch(query: string) {
-  let searchTerm = `${query.replace(/"/g, '""')}`;
-  let data = await prisma.$queryRawTyped(searchGames(searchTerm));
+  let [data, art] = await Promise.all([
+    prisma.$queryRawTyped(searchGames(query)),
+    getArtIndex(),
+  ]);
 
   return data.map((val) => ({
     ...val,
-    coverArt: bufferToStringIfExists(val.coverArt),
+    coverArt: art.get(val.id)?.cover,
   }));
 }
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  await requireUser(request);
+  await requireVerifiedUser(request);
   let q = new URL(request.url).searchParams.get("q");
 
-  let suggestions = await prisma.$queryRawTyped(getTopGenres());
+  let [suggestions, art] = await Promise.all([
+    prisma.$queryRawTyped(getTopGenres()),
+    getArtIndex(),
+  ]);
   let query = q ? await performSearch(q) : [];
 
   return {
@@ -34,7 +39,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       .map((genre) => ({
         id: genre.id,
         name: genre.name,
-        coverArt: bufferToStringIfExists(genre.coverArt),
+        coverArt: art.get(genre.gameId)?.cover,
       }))
       .filter((_genre, i) => i <= 3),
   };

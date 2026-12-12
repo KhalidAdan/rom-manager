@@ -41,9 +41,10 @@ deploy() {
         exit 1
     }
     
-    # Cleanup
-    log "Cleaning up Docker system..."
-    sudo docker system prune -af --volumes || {
+    # Cleanup. Only dangling images: pruning volumes here would delete the
+    # library and everyone's saves whenever the database lives in a volume.
+    log "Cleaning up old images..."
+    sudo docker image prune -f || {
         log "Warning: Cleanup incomplete"
     }
     

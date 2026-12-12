@@ -19,7 +19,7 @@ import {
   TableRow,
 } from "@/components/atoms/table";
 import { useIsSubmitting } from "@/hooks/use-is-submitting";
-import { requireUser } from "@/lib/auth/auth.server";
+import { requireAdmin, requireUser } from "@/lib/auth/auth.server";
 import { UserRoles } from "@/lib/auth/providers.server";
 import { cache } from "@/lib/cache/cache.server";
 import { MAX_FILES, SUPPORTED_SYSTEMS_WITH_EXTENSIONS } from "@/lib/const";
@@ -125,6 +125,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   let [settings, users, gamesLocked] = await Promise.all([
     prisma.settings.findFirstOrThrow(),
     prisma.user.findMany({
+      omit: { password: true },
       where: {
         id: {
           not: user.id,
@@ -157,6 +158,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
               select: {
                 id: true,
                 email: true,
+                displayName: true,
               },
             },
           },
@@ -230,6 +232,7 @@ async function allowSignup(submission: Submission<AllowSignup>) {
 
   let { userId } = submission.value;
   return await prisma.user.update({
+    omit: { password: true },
     where: {
       id: userId,
     },
@@ -247,16 +250,10 @@ async function disallowSignup(submission: Submission<DisallowSignup>) {
   }
   let { userId } = submission.value;
 
-  return await prisma.user.delete({
-    where: {
-      id: userId,
-    },
-    include: {
-      sessions: true,
-      gameStats: true,
-      borrowVouchers: true,
-    },
-  });
+  await prisma.user.delete({ where: { id: userId } });
+  // Their borrow vouchers went with them, so cached pages are wrong now.
+  cache.clear();
+  return data({ success: true });
 }
 
 async function updateSetting(submission: Submission<UpdateSettingSchema>) {
@@ -295,7 +292,7 @@ async function updateSetting(submission: Submission<UpdateSettingSchema>) {
 }
 
 export async function action({ request }: ActionFunctionArgs) {
-  await requireUser(request);
+  await requireAdmin(request);
   let formData = await request.formData();
   let intent = formData.get("intent");
 
@@ -346,7 +343,7 @@ export default function SettingsPage() {
     users: {
       id: number;
       email: string;
-      password: string;
+      displayName: string | null;
       created_at: Date;
       updated_at: Date | null;
       signupVerifiedAt: Date | null;
@@ -359,6 +356,7 @@ export default function SettingsPage() {
         user: {
           id: number;
           email: string;
+          displayName: string | null;
         };
         createdAt: Date;
         expiresAt: Date;
@@ -446,6 +444,14 @@ export default function SettingsPage() {
       </header>
       <div className="max-w-6xl mx-auto space-y-8">
         <h1 className="text-3xl font-semibold">Settings</h1>
+        <nav aria-label="Devices" className="flex flex-wrap gap-3">
+          <Link to="/link" className={buttonVariants({ variant: "outline" })}>
+            Sign in a device
+          </Link>
+          <Link to="/deck" className={buttonVariants({ variant: "outline" })}>
+            Put it on a Steam Deck
+          </Link>
+        </nav>
         <div className="grid gap-6">
           <Card>
             <CardHeader>
@@ -519,7 +525,7 @@ export default function SettingsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Email</TableHead>
+                    <TableHead>Person</TableHead>
                     <TableHead>Signup Date</TableHead>
                     <TableHead>Allow Date</TableHead>
                     <TableHead className="text-center">Actions</TableHead>
@@ -529,7 +535,7 @@ export default function SettingsPage() {
                   {users.length > 0 ? (
                     users.map((user) => (
                       <TableRow key={user.id}>
-                        <TableCell>{user.email}</TableCell>
+                        <TableCell>{user.displayName ?? user.email}</TableCell>
                         <TableCell>
                           {String(user.created_at).slice(0, 25)}
                         </TableCell>
@@ -538,7 +544,22 @@ export default function SettingsPage() {
                             String(user.signupVerifiedAt).slice(0, 25)}
                         </TableCell>
                         <TableCell>
-                          <Form method="POST">
+                          <Form
+                            method="POST"
+                            onSubmit={(event) => {
+                              let { submitter } =
+                                event.nativeEvent as SubmitEvent;
+                              if (
+                                (submitter as HTMLButtonElement | null)
+                                  ?.value === Intent.DISALLOW_SIGNUP &&
+                                !confirm(
+                                  `Remove ${user.displayName ?? user.email}? Their cloud saves and history are deleted too.`
+                                )
+                              ) {
+                                event.preventDefault();
+                              }
+                            }}
+                          >
                             <Input
                               name="userId"
                               id="userId"
@@ -604,7 +625,10 @@ export default function SettingsPage() {
                     gamesLocked.map((game) => (
                       <TableRow key={game.id}>
                         <TableCell>{game.title}</TableCell>
-                        <TableCell>{game.borrowVoucher?.user.email}</TableCell>
+                        <TableCell>
+                          {game.borrowVoucher?.user.displayName ??
+                            game.borrowVoucher?.user.email}
+                        </TableCell>
                         <TableCell>
                           {String(game.borrowVoucher?.createdAt).slice(0, 25)}
                         </TableCell>

@@ -9,7 +9,7 @@ export default defineConfig({
     globals: true,
     setupFiles: [],
     include: ["**/*.spec.{js,jsx,ts,tsx}"],
-    exclude: ["node_modules", "build"],
+    exclude: ["node_modules", "build", ".react-router"],
   },
   resolve: {
     alias: {

@@ -2,8 +2,7 @@ SELECT
   gn.id,
   count(gn.id) as count, 
   gn.name,
-  g.title,
-  g.coverArt
+  g.id as gameId
 FROM 
   genres gn
 INNER JOIN 

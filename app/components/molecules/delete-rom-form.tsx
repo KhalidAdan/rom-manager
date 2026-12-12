@@ -8,11 +8,18 @@ import { Input } from "../atoms/input";
 export let DeleteROM = z.object({
   id: z.number(),
   intent: z.literal("delete-rom"),
+  alsoDeleteSaves: z.boolean().optional(),
 });
 
 export type DeleteROM = z.infer<typeof DeleteROM>;
 
-export function DeleteROMForm({ id }: { id: number }) {
+export function DeleteROMForm({
+  id,
+  saveCount = 0,
+}: {
+  id: number;
+  saveCount?: number;
+}) {
   let [form, fields] = useForm({
     constraint: getZodConstraint(DeleteROM),
     onValidate({ formData }) {
@@ -36,6 +43,12 @@ export function DeleteROMForm({ id }: { id: number }) {
       }}
     >
       <Input {...getInputProps(fields.id, { type: "hidden" })} />
+      {saveCount > 0 && (
+        <label className="flex items-center gap-2 mb-2 text-sm">
+          <input type="checkbox" name="alsoDeleteSaves" required />
+          Also erase everyone&apos;s cloud saves for this game
+        </label>
+      )}
       <Button
         variant="destructive"
         type="submit"

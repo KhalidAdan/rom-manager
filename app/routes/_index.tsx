@@ -6,7 +6,8 @@ import { LoaderFunctionArgs } from "react-router";
 import { Link, useLoaderData } from "react-router";
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  return getUser(request);
+  let { user } = await getUser(request);
+  return { isSignedIn: user !== null };
 }
 
 export default function Home() {
@@ -78,13 +79,13 @@ export default function Home() {
           </h2>
           <Link
             preventScrollReset
-            to={!data.user ? "/authenticate" : "/auth/logout"}
+            to={!data.isSignedIn ? "/authenticate" : "/auth/logout"}
             className={cn(
               buttonVariants({ variant: "outline" }),
               "tracking-tight font-mono italic"
             )}
           >
-            {!data.user ? "Login" : "Logout"}
+            {!data.isSignedIn ? "Login" : "Logout"}
           </Link>
         </header>
         <div className="absolute inset-0">
