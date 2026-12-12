@@ -521,7 +521,6 @@ export default function RomDetails() {
           className="opacity-40 object-cover h-full w-full"
         />
         <div className="absolute inset-0 bg-linear-to-b from-black from-1% via-black/10 to-black to-99%" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,var(--tw-gradient-stops))] from-transparent via-black/20 to-black" />
       </div>
 
       <div className="relative z-10 container mx-auto px-4 py-16">
@@ -652,7 +651,8 @@ export default function RomDetails() {
                 </Dialog>
               )}
             </div>
-            <p className="text-muted-foreground mb-4 text-lg">
+            {/* Not the usual muted grey, which is lost on a bright picture */}
+            <p className="text-foreground/80 mb-4 text-lg">
               {expensiveDate &&
                 new Intl.DateTimeFormat("en-US", {
                   year: "numeric",

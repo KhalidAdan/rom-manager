@@ -94,8 +94,10 @@ export default function Home() {
             alt="Nostalgic gaming scene with a young boy playing a retro console"
             className="absolute right-0 h-full w-full object-cover object-right"
           />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,var(--tw-gradient-stops))] from-transparent via-black/80 to-black" />
-          <div className="absolute inset-0 bg-linear-to-r from-black via-black/10 to-transparent" />
+          {/* Dark behind the text, clear over the television. On a narrow screen
+              the text is below it, and on a wide one to its left. Measured in
+              rem, as the text's place is, so the two stay together. */}
+          <div className="absolute inset-0 bg-linear-to-b from-black via-transparent via-[10rem] to-black/65 to-[18rem] lg:bg-linear-to-r lg:via-black/65 lg:via-[42rem] lg:to-transparent lg:to-[60rem]" />
         </div>
         <div className="relative z-10 flex flex-col pt-72 h-full text-white px-8 md:px-16 lg:px-24">
           <div className="max-w-xl space-y-4">
