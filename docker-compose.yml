@@ -1,15 +1,22 @@
 services:
   app:
-    build: .
-    ports:
-      - "5173:5173"
+    build:
+      context: .
+      args:
+        # Built in, not only read at the start: see react-router.config.ts
+        APP_URL: ${APP_URL:-}
+    restart: unless-stopped
+    # On this machine's loopback, where Tailscale Serve reaches it and nothing
+    # else does. Host networking also lets it find Pocket ID by its tailnet name.
+    network_mode: host
     environment:
+      - HOST=127.0.0.1
       - NODE_ENV=production
-      - DATABASE_URL=${DATABASE_URL}
-      - SESSION_SECRET=${SESSION_SECRET}
-      - TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID}
-      - TWITCH_SECRET=${TWITCH_SECRET}
-      - DEPLOY_SECRET=${DEPLOY_SECRET}
+      - DATABASE_URL=${DATABASE_URL:-file:./prisma/dev.db}
+      - SESSION_SECRET=${SESSION_SECRET:?make one with openssl rand -base64 32}
+      - TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID:-}
+      - TWITCH_SECRET=${TWITCH_SECRET:-}
+      - DEPLOY_SECRET=${DEPLOY_SECRET:-}
     env_file:
       - .env
     volumes:

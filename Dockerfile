@@ -24,6 +24,8 @@ RUN DATABASE_URL=file:./prisma/build-tmp.db npx prisma migrate deploy && \
     DATABASE_URL=file:./prisma/build-tmp.db npx prisma generate --sql && \
     rm -f prisma/build-tmp.db
 
+# The address people reach it by; forms from anywhere else are refused.
+ARG APP_URL
 RUN npm run build
 RUN npm cache clean --force
 

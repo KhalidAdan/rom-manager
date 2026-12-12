@@ -9,8 +9,10 @@ Steam Deck, phone. Games run on the device, and saves follow you between them.
 - **Controller first**, with a couch mode for the TV and the Deck
 - **Pocket ID** sign-in, or plain accounts
 
+Installing it on a server: [docs/install-on-proxmox.md](docs/install-on-proxmox.md).
 Setting it up at home: [docs/household-setup.md](docs/household-setup.md).
 How it's built and where it could go: [docs/how-it-works.md](docs/how-it-works.md).
+Carrying on with the work: [docs/handoff.md](docs/handoff.md).
 
 ## Development setup
 

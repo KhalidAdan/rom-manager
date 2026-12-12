@@ -3,6 +3,9 @@
 One server at home, reached over Tailscale from both homes. Every device plays
 by itself and the server keeps the library and everyone's saves.
 
+Starting from nothing? [Installing on a Proxmox VM](install-on-proxmox.md) goes
+through it step by step.
+
 ## 1. Give it one https address
 
 Offline play, installing the app and signing in all need `https`. Tailscale does
@@ -23,6 +26,9 @@ Put it in `.env`:
 ```sh
 APP_URL="https://games.your-tailnet.ts.net"
 ```
+
+Then rebuild (`docker compose up --build -d`, or `npm run build`). The address is
+built into the app, and without it every form is refused, signing in included.
 
 **In a second home**, either sign its devices in to your tailnet, or share just
 this machine with that household's own Tailscale account (admin console, Machines, Share).
@@ -46,7 +52,7 @@ The same Pocket ID that Ribbon uses. Skip this to keep emails and passwords.
 
    In Docker: `docker compose exec app npm run link -- ann@example.com ann`.
    Each link waits two weeks for that person's first sign-in.
-3. Set these in `.env` and restart:
+3. Set these in `.env` and rebuild:
 
    ```sh
    SIGN_IN="pocket-id"
@@ -60,9 +66,8 @@ The same Pocket ID that Ribbon uses. Skip this to keep emails and passwords.
 If one is missing the server refuses to start and says which are needed. To go
 back, set `SIGN_IN="accounts"`.
 
-The server itself also has to reach `POCKET_ID_URL`. From inside a container, a
-tailnet name may not resolve; Ribbon's compose file solves that with
-`network_mode: host`, and the same works here (drop the `ports:` section).
+The server itself also has to reach `POCKET_ID_URL`. The compose file uses the
+machine's own network, as Ribbon's does, so tailnet names work from inside it.
 
 ## 3. Put it on your devices
 
