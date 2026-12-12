@@ -2,7 +2,6 @@
 SELECT
   g.id,
   g.title,
-  g.coverArt,
   s.title as systemTitle
 FROM
   (SELECT '%' || LOWER(?) || '%' AS pattern) term,

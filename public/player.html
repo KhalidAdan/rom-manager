@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+  The emulator's own page, loaded in an iframe by app/lib/player/emulator.ts.
+  EmulatorJS keeps everything in globals and can't be shut down cleanly;
+  throwing away its window is how one game ends before the next begins.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Game</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      #game {
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+  </body>
+</html>

@@ -3,12 +3,14 @@ node_modules
 # prisma sqlite things!
 dev.db
 dev.db-journal
+*.db
 
 scratch.md
 
 /.cache
 /build
 .env
+.env.*
 
 # Scratchpad for sql
 --sql-queries-no-merge/

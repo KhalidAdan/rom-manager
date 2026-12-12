@@ -9,7 +9,7 @@ import {
 import { Input } from "@/components/atoms/input";
 import { Label } from "@/components/atoms/label";
 import { useIsSubmitting } from "@/hooks/use-is-submitting";
-import { requireUser } from "@/lib/auth/auth.server";
+import { requireAdmin, requireUser } from "@/lib/auth/auth.server";
 import { UserRoles } from "@/lib/auth/providers.server";
 import { MAX_FILES, SUPPORTED_SYSTEMS_WITH_EXTENSIONS } from "@/lib/const";
 import { processUploadedDirectory } from "@/lib/fs.server";
@@ -70,7 +70,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 }
 
 export async function action({ request }: ActionFunctionArgs) {
-  await requireUser(request);
+  await requireAdmin(request);
   let formData = await request.formData();
 
   let submission = parseWithZod(formData, {

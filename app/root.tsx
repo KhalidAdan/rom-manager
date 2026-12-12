@@ -7,7 +7,10 @@ import {
   Outlet,
   Scripts,
   ScrollRestoration,
+  type ShouldRevalidateFunctionArgs,
   data,
+  isRouteErrorResponse,
+  useLoaderData,
 } from "react-router";
 
 import interItalic from "/fonts/Inter/Inter-Italic-VariableFont_opsz,wght.ttf";
@@ -24,7 +27,10 @@ import spaceMonoBoldItalic from "/fonts/SpaceMono/SpaceMono-BoldItalic.ttf";
 import spaceMonoItalic from "/fonts/SpaceMono/SpaceMono-Italic.ttf";
 import spaceMonoRegular from "/fonts/SpaceMono/SpaceMono-Regular.ttf";
 
+import { buttonVariants } from "./components/atoms/button";
 import { Toaster } from "./components/atoms/toaster";
+import { AppShell } from "./components/organisms/app-shell";
+import { getUserId } from "./lib/auth/auth.server";
 import { getHints } from "./lib/client-hints";
 import { getTheme } from "./lib/theme.server";
 import "./tailwind.css";
@@ -44,21 +50,21 @@ export const meta: MetaFunction = () => {
     { name: "apple-mobile-web-app-capable", content: "yes" },
     { name: "apple-mobile-web-app-status-bar-style", content: "black" },
     { name: "apple-mobile-web-app-title", content: "ROMSTHO" },
-    {
-      rel: "apple-touch-icon",
-      sizes: "192x192",
-      href: "/icons/icon-192x192.png",
-    },
-    {
-      rel: "apple-touch-icon",
-      sizes: "512x512",
-      href: "/icons/icon-512x512.png",
-    },
-    { rel: "manifest", href: "/manifest.json" },
   ];
 };
 
 export let links: LinksFunction = () => [
+  { rel: "manifest", href: "/manifest.json" },
+  {
+    rel: "apple-touch-icon",
+    sizes: "192x192",
+    href: "/icons/icon-192x192.png",
+  },
+  {
+    rel: "apple-touch-icon",
+    sizes: "512x512",
+    href: "/icons/icon-512x512.png",
+  },
   {
     rel: "preload",
     href: interRegular,
@@ -133,6 +139,7 @@ export let links: LinksFunction = () => [
 
 export async function loader({ request }: LoaderFunctionArgs) {
   return data({
+    viewerId: await getUserId(request),
     requestInfo: {
       hints: getHints(request),
       userPrefs: {
@@ -140,6 +147,14 @@ export async function loader({ request }: LoaderFunctionArgs) {
       },
     },
   });
+}
+
+/** The offline page must keep working with nobody there to answer. */
+export function shouldRevalidate({
+  nextUrl,
+  defaultShouldRevalidate,
+}: ShouldRevalidateFunctionArgs) {
+  return nextUrl.pathname === "/offline" ? false : defaultShouldRevalidate;
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -166,5 +181,45 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  return <Outlet />;
+  let { viewerId } = useLoaderData<typeof loader>();
+  return (
+    <>
+      <AppShell viewerId={viewerId} />
+      <Outlet />
+    </>
+  );
+}
+
+export function ErrorBoundary({ error }: { error: unknown }) {
+  // following a link while the connection is gone fails like this
+  let isUnreachable = error instanceof TypeError;
+  let detail = isRouteErrorResponse(error)
+    ? `${error.status} ${error.statusText}`
+    : error instanceof Error
+      ? error.message
+      : "Something went wrong.";
+  return (
+    <main className="grid min-h-full place-content-center gap-6 bg-black p-6 text-center text-white">
+      <h1 className="font-serif text-5xl">
+        {isUnreachable ? "Can't reach the server" : "That didn't work"}
+      </h1>
+      <p className="text-white/70">
+        {isUnreachable
+          ? "Games you took offline still play, and your saves are safe."
+          : detail}
+      </p>
+      {/* real page loads: the router may be what broke */}
+      <div className="flex justify-center gap-3">
+        <a href="/offline" className={buttonVariants()}>
+          Games on this device
+        </a>
+        <a
+          href="/explore"
+          className={buttonVariants({ variant: "secondary" })}
+        >
+          Go to the library
+        </a>
+      </div>
+    </main>
+  );
 }

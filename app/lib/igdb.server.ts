@@ -105,6 +105,10 @@ export async function getIGDBAccessToken() {
   }
 }
 
+// IGDB abbreviates the original Game Boy differently to everything else we
+// support, so that one is matched by platform id.
+const IGDB_PLATFORM_FILTERS: Record<string, string> = { GB: "platforms = 33" };
+
 export async function fetchGameMetadata(
   clientId: string,
   accessToken: string,
@@ -120,7 +124,7 @@ export async function fetchGameMetadata(
     },
     body: `fields id, name, summary, total_rating, total_rating_count, platforms.name, cover.*, first_release_date, genres.name, artworks.url, category;
 search "${searchQuery}";
-where platforms.abbreviation = "${platform}" & category = (${CATEGORY_MAIN_GAME},${CATEGORY_BUNDLE},${CATEGORY_REMAKE},${CATEGORY_EXPANDED_GAME},${CATEGORY_PORT});
+where ${IGDB_PLATFORM_FILTERS[platform] ?? `platforms.abbreviation = "${platform}"`} & category = (${CATEGORY_MAIN_GAME},${CATEGORY_BUNDLE},${CATEGORY_REMAKE},${CATEGORY_EXPANDED_GAME},${CATEGORY_PORT});
 limit 1;`.trim(),
   });
   if (!response.ok) {

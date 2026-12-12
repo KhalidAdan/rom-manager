@@ -1,5 +1,5 @@
 import { Badge } from "@/components/atoms/badge";
-import { Button } from "@/components/atoms/button";
+import { Button, buttonVariants } from "@/components/atoms/button";
 import { DatePicker } from "@/components/atoms/date-picker";
 import {
   Dialog,
@@ -18,16 +18,19 @@ import {
   DeleteROMForm,
 } from "@/components/molecules/delete-rom-form";
 import { GameActionButton } from "@/components/molecules/game-action-button";
+import { OfflineButton } from "@/components/molecules/offline-button";
 import { useRefusalReason } from "@/hooks/use-refusal-reason";
 import { useToast } from "@/hooks/use-toast";
-import { requireUser } from "@/lib/auth/auth.server";
-import { UserRoles } from "@/lib/auth/providers.server";
+import {
+  requireAdmin,
+  requireUser,
+  requireVerifiedUser,
+} from "@/lib/auth/auth.server";
 import { getCacheManager, withClientCache } from "@/lib/cache/cache.client";
 import { cache, updateVersion, withCache } from "@/lib/cache/cache.server";
 import {
   CLIENT_CACHE_TTL,
   DETAILS_CACHE_KEY,
-  EXPLORE_CACHE_KEY,
   MAX_UPLOAD_SIZE,
 } from "@/lib/const";
 import { ErrorCode } from "@/lib/errors/codes";
@@ -36,24 +39,23 @@ import { getErrorDetails } from "@/lib/errors/helpers";
 import { GameDetails, getGameDetailsData } from "@/lib/game-library";
 import { DetailsIntent as Intent } from "@/lib/intents";
 import { prisma } from "@/lib/prisma.server";
-import { hasPermission } from "@/lib/utils.server";
+import { findSystem } from "@/lib/systems";
+import { isActiveBorrow } from "@/lib/utils";
 import { adminRevokeBorrow } from "@/queries/details/admin-revoke-borrow";
 import { borrowGame } from "@/queries/details/borrow-game";
 import { deleteGame } from "@/queries/details/delete-rom";
 import { returnGame } from "@/queries/details/return-game";
-import { updateLastPlayed } from "@/queries/details/update-last-played";
 import { updateGameMetadata } from "@/queries/details/update-metadata";
 import {
   AdminRevokeBorrow,
   BorrowGame,
   ReturnGame,
-  UpdateLastPlayed,
   UpdateMetadata,
 } from "@/schemas/details";
 import { getFormProps, getInputProps, useForm } from "@conform-to/react";
 import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
 import { FileUpload, parseFormData } from "@mjackson/form-data-parser";
-import { System, User } from "@/generated/prisma/client";
+import { System } from "@/generated/prisma/client";
 import { Label } from "@radix-ui/react-label";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -63,10 +65,13 @@ import {
   ClientLoaderFunctionArgs,
   data,
   Form,
+  Link,
   LoaderFunctionArgs,
   redirect,
+  useActionData,
   useLoaderData,
   useNavigate,
+  useRevalidator,
 } from "react-router";
 
 type RomDetails = {
@@ -83,13 +88,7 @@ type LoaderData = {
 } & Awaited<ReturnType<typeof getGameDetailsData>>;
 
 export async function loader({ request, params }: LoaderFunctionArgs) {
-  let user = await requireUser(request);
-  if (!user.signupVerifiedAt && user.roleId !== UserRoles.ADMIN) {
-    throw redirect(`/needs-permission`);
-  }
-  if (!hasPermission(user, { requireVerified: true })) {
-    throw redirect("/needs-permission");
-  }
+  let user = await requireVerifiedUser(request);
 
   let gameId = Number(params.id);
   if (!gameId || isNaN(gameId)) {
@@ -180,7 +179,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
   }
 }
 export async function action({ request, params }: ActionFunctionArgs) {
-  let user = await requireUser(request);
+  let user = await requireVerifiedUser(request);
 
   let contentType = request.headers.get("content-type");
   let formData: FormData;
@@ -216,7 +215,14 @@ export async function action({ request, params }: ActionFunctionArgs) {
       }
     };
 
-    formData = await parseFormData(request, uploadHandler);
+    // only the metadata editor posts files; check before buffering them
+    await requireAdmin(request);
+    formData = await parseFormData(
+      request,
+      // the parser's own default (2MB) is lower than the limit we advertise
+      { maxFileSize: MAX_UPLOAD_SIZE },
+      uploadHandler
+    );
   } else {
     formData = await request.formData();
   }
@@ -288,29 +294,8 @@ export async function action({ request, params }: ActionFunctionArgs) {
         return data({ success: true });
       }
 
-      case Intent.UpdateLastPlayed: {
-        let submission = parseWithZod(formData, {
-          schema: UpdateLastPlayed,
-        });
-
-        if (submission.status !== "success") {
-          return data(submission.reply(), {
-            status: submission.status === "error" ? 400 : 200,
-          });
-        }
-
-        let { gameId } = submission.value;
-
-        await updateLastPlayed(gameId, user.id);
-
-        // lastPlayedAt feeds the explore page's "continue playing" spotlight
-        updateVersion("gameLibrary");
-        cache.delete(EXPLORE_CACHE_KEY);
-
-        return data({ success: true });
-      }
-
       case Intent.UpdateMetadata: {
+        await requireAdmin(request);
         let submission = parseWithZod(formData, {
           schema: UpdateMetadata,
         });
@@ -354,6 +339,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
       }
 
       case Intent.DeleteRom: {
+        await requireAdmin(request);
         let submission = parseWithZod(formData, {
           schema: DeleteROM,
         });
@@ -364,10 +350,10 @@ export async function action({ request, params }: ActionFunctionArgs) {
           });
         }
 
-        let { id } = submission.value;
+        let { id, alsoDeleteSaves } = submission.value;
 
         try {
-          await deleteGame(id);
+          await deleteGame(id, { alsoDeleteSaves });
         } finally {
           // Deleted games show on explore and genre pages; genre keys can't
           // be enumerated here, so clear everything (rare admin mutation).
@@ -388,6 +374,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
       }
     }
   } catch (error) {
+    // guards throw finished responses; let them through untouched
+    if (error instanceof Response || isDataResponse(error)) throw error;
+
     if (ErrorFactory.isApplicationError(error)) {
       return data({ error: error.toString() }, { status: error.status });
     }
@@ -402,6 +391,15 @@ export async function action({ request, params }: ActionFunctionArgs) {
       { status: 500 }
     );
   }
+}
+
+function isDataResponse(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "type" in error &&
+    error.type === "DataWithResponseInit"
+  );
 }
 
 // Single choke point: every mutation posted to this route clears the client
@@ -436,6 +434,7 @@ export async function clientLoader({
 
 export default function RomDetails() {
   let navigate = useNavigate();
+  let { revalidate } = useRevalidator();
   let { toast } = useToast();
   let { shouldShowToast, refusalConfig } = useRefusalReason();
 
@@ -451,6 +450,21 @@ export default function RomDetails() {
       navigate(newUrl, { replace: true });
     }
   }, [shouldShowToast, refusalConfig, toast, navigate]);
+
+  let actionData = useActionData<typeof action>();
+  let actionError =
+    actionData && "error" in actionData && typeof actionData.error === "string"
+      ? actionData.error
+      : undefined;
+  useEffect(() => {
+    if (actionError) {
+      toast({
+        title: "That didn't work",
+        description: actionError,
+        variant: "destructive",
+      });
+    }
+  }, [actionError, toast]);
 
   let data = useLoaderData<typeof loader>();
   let loaded = data && !("error" in data) ? data : undefined;
@@ -471,8 +485,9 @@ export default function RomDetails() {
       intent: Intent.UpdateMetadata,
       title: loaded.title,
       releaseDate: loaded.releaseDate,
-      coverArt: loaded.coverArt,
-      backgroundImage: loaded.backgroundImage,
+      // file inputs can't be prefilled; listed so the fields exist
+      coverArt: undefined as string | undefined,
+      backgroundImage: undefined as string | undefined,
       summary: loaded.summary,
     },
   });
@@ -491,15 +506,16 @@ export default function RomDetails() {
     borrowVoucher,
     user,
   } = data;
+  let emulated = findSystem(system.title);
+  let canTakeOffline =
+    !isActiveBorrow(borrowVoucher) || borrowVoucher?.user.id === user.id;
 
   return (
     <div className="relative min-h-screen overflow-hidden">
       <div className="absolute inset-0 z-0 h-full w-full">
         <img
           src={
-            backgroundImage
-              ? `data:image/jpeg;base64,${backgroundImage}`
-              : "https://placehold.co/1920x1080"
+            backgroundImage ?? "/art-placeholder.svg"
           }
           alt="Background"
           className="opacity-40 object-cover h-full w-full"
@@ -526,9 +542,7 @@ export default function RomDetails() {
           <div className="shrink-0 bg-black/40 rounded lg:rounded-none">
             <img
               src={
-                coverArt
-                  ? `data:image/jpeg;base64,${coverArt}`
-                  : "https://placehold.co/540x720"
+                coverArt ?? "/art-placeholder.svg"
               }
               alt={title}
               className="aspect-video w-full h-auto object-contain lg:aspect-3/4 lg:w-[540px] lg:h-[720px] rounded-lg shadow-lg"
@@ -538,7 +552,7 @@ export default function RomDetails() {
           <div className="flex flex-col flex-1 justify-center">
             <BorrowStatus
               borrowVoucher={borrowVoucher}
-              user={user as unknown as User}
+              user={user}
               id={id}
               system={system as unknown as System}
             />
@@ -629,7 +643,7 @@ export default function RomDetails() {
                     </Form>
 
                     <DialogFooter className="w-full">
-                      <DeleteROMForm id={id} />
+                      <DeleteROMForm id={id} saveCount={data.saveCount} />
                       <Button type="submit" form={form.id}>
                         Save
                       </Button>
@@ -661,12 +675,36 @@ export default function RomDetails() {
             <div className="flex flex-col lg:flex-row gap-4 w-full">
               <GameActionButton
                 borrowVoucher={borrowVoucher as any}
-                user={user as unknown as User}
+                user={user}
                 id={id}
                 system={system as unknown as System}
                 title={title}
               />
-              <Button variant="outline">Add to Favorites</Button>
+              {canTakeOffline && emulated && (
+                <OfflineButton
+                  userId={user.id}
+                  game={{
+                    id,
+                    title,
+                    fileName: data.fileName,
+                    system: emulated.title,
+                    core: emulated.core,
+                    saveDirectory: emulated.saveDirectory,
+                  }}
+                  coverArt={coverArt}
+                  onChange={async () => {
+                    // the loan is longer now, or just began
+                    await getCacheManager().clearAll();
+                    await revalidate();
+                  }}
+                />
+              )}
+              <Link
+                to={`/saves/${id}`}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Cloud saves
+              </Link>
             </div>
           </div>
         </div>

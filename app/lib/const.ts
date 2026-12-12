@@ -1,19 +1,8 @@
-export const SUPPORTED_SYSTEMS_WITH_EXTENSIONS = [
-  {
-    extension: ".gba",
-    title: "GBA",
-  },
-  {
-    extension: ".gbc",
-    title: "GBC",
-  },
-  {
-    extension: ".sfc",
-    title: "SNES",
-  },
-];
+import { SYSTEMS } from "./systems";
 
-export const DATA_DIR = "/emulatorjs/data/";
+export const SUPPORTED_SYSTEMS_WITH_EXTENSIONS = SYSTEMS.flatMap((system) =>
+  system.extensions.map((extension) => ({ extension, title: system.title }))
+);
 
 export const MAX_FILES = 250;
 export const MAX_UPLOAD_SIZE = 1024 * 1024 * 5;
@@ -31,9 +20,16 @@ export const CACHE_SWR = 150_000;
 
 export const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const EXPLORE_CACHE_KEY = "explore";
-export const GENRE_CACHE_KEY = (genreId: string) => `genre-${genreId}`;
+// Per user: the page leads with that person's last played game.
+export const EXPLORE_CACHE_KEY = (userId: number) => `explore-${userId}`;
+// The browser's copy is wiped on sign in and out instead, see Login.
+export const EXPLORE_CLIENT_CACHE_KEY = "explore";
+export const GENRE_CACHE_KEY = (genreId: string, userId?: number) =>
+  userId === undefined ? `genre-${genreId}` : `genre-${genreId}-${userId}`;
 export const DETAILS_CACHE_KEY = (gameId: number) => `game-${gameId}`;
 
 export const BORROW_LIMIT = 5;
 export const POLLING_INTERVAL = 2000;
+
+// Long enough for a long visit somewhere without the loan lapsing halfway.
+export const OFFLINE_LOAN_MS = 30 * 24 * 60 * 60 * 1000;

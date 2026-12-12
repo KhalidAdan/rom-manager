@@ -1,5 +1,5 @@
-import { User } from "@/generated/prisma/client";
 import { UserRoles } from "./auth/providers.server";
+import type { SafeUser } from "./auth/safe-user";
 
 interface PermissionOptions {
   requireVerified?: boolean;
@@ -7,7 +7,7 @@ interface PermissionOptions {
 }
 
 export function hasPermission(
-  user: User,
+  user: Pick<SafeUser, "roleId" | "signupVerifiedAt">,
   options: PermissionOptions = { requireVerified: true }
 ): boolean {
   if (user.roleId === UserRoles.ADMIN) {

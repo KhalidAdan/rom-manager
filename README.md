@@ -1,6 +1,18 @@
 # ROMSTHO
 
-managing rom libraries on my homelab!
+The household's game collection, playable on anything with a browser: PC, laptop,
+Steam Deck, phone. Games run on the device, and saves follow you between them.
+
+- **Cloud saves** that are never overwritten, with a history you can go back in
+- **Pick up mid-level** on another device
+- **Take games offline** and have the saves upload when you're back
+- **Controller first**, with a couch mode for the TV and the Deck
+- **Pocket ID** sign-in, or plain accounts
+
+Installing it on a server: [docs/install-on-proxmox.md](docs/install-on-proxmox.md).
+Setting it up at home: [docs/household-setup.md](docs/household-setup.md).
+How it's built and where it could go: [docs/how-it-works.md](docs/how-it-works.md).
+Carrying on with the work: [docs/handoff.md](docs/handoff.md).
 
 ## Development setup
 
@@ -13,7 +25,10 @@ npx prisma generate --sql
 
 TypedSQL generation needs a reachable database. `DATABASE_URL` resolves
 relative to the project root (Prisma 7 config), so the default is
-`file:./prisma/dev.db`.
+`file:./prisma/dev.db`. After pulling, bring it up to date with
+`npx prisma migrate deploy`, then generate again.
+
+Tests run against throwaway databases, never yours: `npm test`.
 
 ## Working with EmulatorJS
 
@@ -26,6 +41,13 @@ ROM scanning is powered by IGDB, which requires a Twitch.tv client ID. Session s
 
 ## Important Notes
 
-- sudo docker compose down
-- sudo docker system prune -a
-- sudo docker compose up --build -d
+Updating a running server. Back up the database first
+([how](docs/household-setup.md#5-back-it-up)); migrations run when it starts.
+
+```sh
+sudo docker compose up --build -d
+sudo docker image prune -f
+```
+
+Don't use `docker system prune --volumes`: the library and everyone's saves can
+live in a volume.

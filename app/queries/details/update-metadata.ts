@@ -15,7 +15,7 @@ export async function updateGameMetadata(
 ) {
   return await prisma.game.update({
     where: { id: gameId },
-    data,
+    data: { ...data, updated_at: new Date() },
     select: {
       id: true,
       system: {

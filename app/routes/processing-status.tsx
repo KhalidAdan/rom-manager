@@ -6,30 +6,35 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/atoms/card";
+import { requireAdmin } from "@/lib/auth/auth.server";
 import { processQueuedGames } from "@/lib/jobs";
 import { prisma } from "@/lib/prisma.server";
 import {
   ActionFunctionArgs,
   Form,
+  LoaderFunctionArgs,
   redirect,
   useActionData,
   useNavigation,
 } from "react-router";
 
-export async function loader() {
-  let jobs = await prisma.metadataJob.findMany({
+export async function loader({ request }: LoaderFunctionArgs) {
+  await requireAdmin(request);
+  // count, not findMany: each job row carries a whole ROM
+  let pending = await prisma.metadataJob.count({
     where: { status: "PENDING" },
   });
 
-  if (jobs.length === 0) {
-    redirect("/explore");
+  if (pending === 0) {
+    throw redirect("/explore");
   }
 
   void processQueuedGames();
   return null;
 }
 
-export async function action(_args: ActionFunctionArgs) {
+export async function action({ request }: ActionFunctionArgs) {
+  await requireAdmin(request);
   let [pending, completed, failed] = await Promise.all([
     prisma.metadataJob.count({ where: { status: "PENDING" } }),
     prisma.metadataJob.count({ where: { status: "COMPLETED" } }),

@@ -272,3 +272,14 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* With a controller there is no cursor: what's focused has to be obvious from
+   the couch. Set by use-gamepad-navigation.ts, cleared when the mouse moves. */
+[data-input='pad'] :focus {
+  outline: 4px solid white;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 4px black;
+}
+[data-input='pad'] {
+  cursor: none;
+}

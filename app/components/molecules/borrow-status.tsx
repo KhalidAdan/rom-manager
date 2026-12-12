@@ -1,14 +1,15 @@
 import { Button } from "@/components/atoms/button";
 import { DetailsIntent } from "@/lib/intents";
 import { formatDateTime, isActiveBorrow } from "@/lib/utils";
-import { System, User } from "@/generated/prisma/client";
+import { System } from "@/generated/prisma/client";
+import type { SafeUser } from "@/lib/auth/safe-user";
 import { Form } from "react-router";
 import { Lock } from "lucide-react";
 import { Input } from "../atoms/input";
 
 interface BorrowStatusProps {
   borrowVoucher: any | null;
-  user: User;
+  user: SafeUser;
   id: number;
   system: System;
 }

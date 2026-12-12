@@ -60,6 +60,8 @@ model Game {
   gameStats       GameStats[]
   gameGenres      GameGenres[]
   borrowVoucher   BorrowVoucher?
+  saves           Save[]
+  playSessions    PlaySession[]
 
   @@map("games")
 }
@@ -86,7 +88,8 @@ model Genre {
 model User {
   id               Int             @id @default(autoincrement())
   email            String          @unique
-  password         String // hashed before saving
+  password         String // argon2 hash, or "" for people who sign in through a provider
+  displayName      String? // what their provider says to call them
   created_at       DateTime        @default(now())
   updated_at       DateTime?       @default(now())
   signupVerifiedAt DateTime?
@@ -96,16 +99,51 @@ model User {
   sessions         Session[]
   gameStats        GameStats[]
   borrowVouchers   BorrowVoucher[]
+  saves            Save[]
+  playSessions     PlaySession[]
+  devicePairings   DevicePairing[]
+  identities       UserIdentity[]
+  expectedAs       ExpectedIdentity[]
 
   @@map("users")
 }
 
-model Session {
-  id      Int      @id @default(autoincrement())
-  expires DateTime
+// Who a user is at an outside sign-in provider. Keyed on the provider's own id
+// for them, which never changes; names and email addresses there can.
+model UserIdentity {
+  provider  String // "pocket-id"
+  subject   String
+  createdAt DateTime @default(now())
   // relations
-  userId  Int      @map("user_id")
-  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade) //in Db add check constraint
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, subject])
+  @@index([userId])
+  @@map("user_identities")
+}
+
+// "This person will sign in over there as ann", said before they ever have, so
+// their first sign-in lands on the account that holds their saves.
+model ExpectedIdentity {
+  provider  String
+  username  String // lower case
+  createdAt DateTime @default(now())
+  // relations
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, username])
+  @@map("expected_identities")
+}
+
+model Session {
+  id         Int      @id @default(autoincrement())
+  expires    DateTime
+  deviceName String? // set when the session was created by pairing a device
+  // relations
+  userId     Int      @map("user_id")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade) //in Db add check constraint
 
   @@map("sessions")
 }
@@ -156,4 +194,89 @@ model MetadataJob {
 
   @@index([status])
   @@map("metadata_job")
+}
+
+/// One timeline of progress: a user's battery save, or one save-state slot,
+/// for one game. Content lives in SaveRevision and is append-only.
+model Save {
+  id        Int            @id @default(autoincrement())
+  kind      String // 'SRAM' (the cartridge battery) or 'STATE' (an emulator snapshot)
+  slot      Int            @default(0) // SRAM is always 0. STATE 0 is the automatic resume point
+  // The revision every device should load. Plain id rather than a relation so
+  // the head can be repointed inside the same transaction that appends it.
+  headId    Int?
+  updatedAt DateTime       @updatedAt
+  // relations
+  userId    Int
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameId    Int
+  // Restrict: deleting a ROM must never silently take people's saves with it
+  game      Game           @relation(fields: [gameId], references: [id], onDelete: Restrict)
+  revisions SaveRevision[]
+
+  @@unique([userId, gameId, kind, slot])
+  @@index([gameId])
+  @@map("saves")
+}
+
+model SaveRevision {
+  id             Int      @id @default(autoincrement())
+  status         String // 'COMMITTED', 'CONFLICT' (needs a decision), or 'RESOLVED'
+  hash           String // sha256 of the uncompressed data
+  size           Int // uncompressed bytes
+  data           Bytes // gzipped
+  rtc            Bytes? // Game Boy real-time clock, kept beside the .srm like RetroArch does
+  screenshot     Bytes?
+  core           String // save states only load in the core that made them
+  sramHash       String? // STATE only: battery save inside this snapshot
+  parentId       Int? // revision the device was working from
+  writerId       String // one play-through on one device; lets a retried upload recognise itself
+  restoredFromId Int?
+  deviceId       String
+  deviceName     String
+  capturedAt     DateTime // the device's clock
+  createdAt      DateTime @default(now())
+  // relations
+  saveId         Int
+  save           Save     @relation(fields: [saveId], references: [id], onDelete: Cascade)
+
+  @@index([saveId, createdAt])
+  @@index([saveId, status])
+  @@map("save_revisions")
+}
+
+/// Who is playing what, where. Drives playtime, "now playing", and handing a
+/// game from one device to another.
+model PlaySession {
+  id         String    @id @default(uuid())
+  deviceId   String
+  deviceName String
+  startedAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  endedAt    DateTime?
+  // relations
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gameId     Int
+  game       Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@index([userId, gameId, endedAt])
+  @@index([endedAt, lastSeenAt])
+  @@map("play_sessions")
+}
+
+/// TV-style sign in: the Deck shows a code, you approve it from your phone.
+model DevicePairing {
+  id         Int       @id @default(autoincrement())
+  code       String    @unique // what a human types
+  secretHash String    @unique // what the waiting device proves it holds
+  deviceName String
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  claimedAt  DateTime?
+  // relations
+  userId     Int? // set once approved
+  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("device_pairings")
 }

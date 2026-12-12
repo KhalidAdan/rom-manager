@@ -1,5 +1,4 @@
 import { cn } from "@/lib/utils";
-import { Game, System } from "@/generated/prisma/client";
 import { Link } from "react-router";
 import { ChevronRight, Star } from "lucide-react";
 import { useState } from "react";
@@ -21,8 +20,13 @@ import {
   DialogTrigger,
 } from "../atoms/dialog";
 
-interface DGame extends Game {
-  system: System;
+interface DGame {
+  id: number;
+  title: string;
+  summary: string | null;
+  rating: number | null;
+  coverArt?: string;
+  system: { title: string };
 }
 
 const IGDB_RATIO = 20; // igdb is on a 100 scale
@@ -82,9 +86,7 @@ export function DiscoveryQueue({ games }: { games: DGame[] }) {
                         <div className="h-full ">
                           <img
                             src={
-                              game.coverArt
-                                ? `data:image/jpeg;base64,${game.coverArt}`
-                                : "https://placehold.co/400x600"
+                              game.coverArt ?? "/art-placeholder.svg"
                             }
                             alt={game.title}
                             className="w-full h-full object-cover"

@@ -25,9 +25,7 @@ export function ContinuePlaying({
         <img
           className="object-cover w-full h-full"
           src={
-            backgroundImage
-              ? `data:image/jpeg;base64,${backgroundImage}`
-              : "https://placehold.co/1970x1080"
+            backgroundImage ?? "/art-placeholder.svg"
           }
           alt={title}
         />

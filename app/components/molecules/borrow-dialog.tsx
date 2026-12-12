@@ -10,6 +10,7 @@ import {
   DialogTrigger,
 } from "@/components/atoms/dialog";
 
+import { BORROW_LIMIT } from "@/lib/const";
 import { DetailsIntent } from "@/lib/intents";
 import { FetcherWithComponents } from "react-router";
 import { AlertCircle } from "lucide-react";
@@ -45,7 +46,8 @@ export function BorrowDialog({ id, title, fetcher }: BorrowDialogProps) {
         </DialogHeader>
         <DialogDescription>
           This will allow you to play this game for the next 7 days. You can
-          have up to 3 games borrowed at a time.
+          have up to {BORROW_LIMIT} games at a time. After that, the one
+          you&apos;ve left alone the longest goes back on the shelf.
         </DialogDescription>
 
         {hasError && (

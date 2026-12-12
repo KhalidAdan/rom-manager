@@ -52,12 +52,12 @@ export default function PendingActivation() {
           </CardDescription>
         </CardHeader>
         <CardFooter className="flex flex-col items-center space-y-4">
-          {!adminEmail ? (
+          {adminEmail ? (
             <Link
               className={cn(buttonVariants({ size: "lg" }), "w-full")}
               to={`mailto:${adminEmail}`}
             >
-              Check Again
+              Email the admin
             </Link>
           ) : (
             <Button className="w-full" size="lg" disabled>

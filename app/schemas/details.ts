@@ -49,9 +49,3 @@ export let UpdateMetadata = z
 
 export type UpdateMetadata = z.infer<typeof UpdateMetadata>;
 
-export let UpdateLastPlayed = z.object({
-  intent: z.literal(Intent.UpdateLastPlayed),
-  gameId: z.number(),
-});
-
-export type UpdateLastPlayed = z.infer<typeof UpdateLastPlayed>;
