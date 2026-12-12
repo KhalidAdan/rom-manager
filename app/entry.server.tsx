@@ -11,8 +11,12 @@ import { createReadableStreamFromReadable } from "@react-router/node";
 import { ServerRouter } from "react-router";
 import { isbot } from "isbot";
 import { renderToPipeableStream } from "react-dom/server";
+import { startUnasked } from "@/lib/jobs";
 
 const ABORT_DELAY = 5_000;
+
+// ROMs still waiting from before the server was restarted
+startUnasked();
 
 export default function handleRequest(
   request: Request,
