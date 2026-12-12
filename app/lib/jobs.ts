@@ -1,223 +1,292 @@
-import { fetchGameMetadata, getIGDBAccessToken } from "@/lib/igdb.server";
+import { remember } from "@epic-web/remember";
+import { cache } from "./cache/cache.server";
+import { withRetry } from "./errors/helpers";
+import type { Rom } from "./fs.server";
+import {
+  fetchGameMetadata,
+  getIGDBAccessToken,
+  type GameMetaData,
+  type NoGameMetadata,
+} from "./igdb.server";
 import { prisma } from "./prisma.server";
 
-import { z } from "zod";
-import { withRetry } from "./errors/helpers";
+/**
+ * Adding games. An uploaded ROM waits in `metadata_job` until its art and
+ * details have been looked up, then becomes a game. One at a time, in the
+ * background: nobody has to keep a page open for it.
+ *
+ * A job is PENDING, then PROCESSING, then COMPLETED or FAILED. A COMPLETED job
+ * with an `error` was added, but IGDB had nothing under its name.
+ */
+const NOTHING_FOUND = "Nothing found under this name";
 
-interface GameJobData {
-  title: string;
-  fileName: string;
-  file: ArrayBuffer;
-  system: {
-    title: string;
-    extension: string;
-  };
-}
+const IGDB_RATE_LIMIT_PAUSE_MS = 250;
 
-// Jobs read back from the metadata_job table carry Prisma Bytes (Uint8Array).
-interface StoredGameJob {
-  title: string;
-  fileName: string;
-  file: Uint8Array<ArrayBuffer>;
-  system: {
-    title: string;
-    extension: string;
-  };
-}
+// Only one import may run at a time: two would both pick up the same waiting
+// ROMs and add each game twice.
+let current = remember("import", () => ({
+  isRunning: false,
+  /** Why the last one stopped before it could look anything up. */
+  problem: null as string | null,
+  /** Jobs from here on belong to the import being shown. */
+  firstJobId: null as number | null,
+}));
 
-let GameJob = z.object({
-  title: z.string().max(255),
-  fileName: z.string().max(255),
-  file: z.instanceof(ArrayBuffer),
-  system: z.object({
-    title: z.string().max(50),
-    extension: z.string().max(10),
-  }),
-});
+export type ImportStatus = {
+  isRunning: boolean;
+  problem: string | null;
+  total: number;
+  added: number;
+  /** The game being looked up right now. */
+  lookingUp: string | null;
+  failed: { title: string; reason: string }[];
+  /** Added, but with no art or details. */
+  withoutDetails: string[];
+};
 
-type GameJob = z.infer<typeof GameJob>;
-
-export async function queueGamesForProcessing(games: GameJobData[]) {
-  console.log(`Preparing to queue ${games.length} games`);
-
-  for (let game of games) {
-    try {
-      let validatedGame = GameJob.parse(game);
-
-      await prisma.metadataJob.create({
-        data: {
-          title: validatedGame.title,
-          fileName: validatedGame.fileName,
-          file: Buffer.from(validatedGame.file),
-          systemTitle: validatedGame.system.title,
-          systemExtension: validatedGame.system.extension,
-          status: "PENDING",
-        },
-      });
-
-      console.log(`Successfully queued: ${validatedGame.title}`);
-    } catch (err) {
-      console.error(`Error queueing game ${game.title}:`, err);
-    }
-  }
-
-  console.log(`Finished queueing process for ${games.length} games`);
-}
-
-async function processGameMetadata(job: StoredGameJob, accessToken: string) {
-  return await withRetry(
-    async () => {
-      let metadata = await fetchGameMetadata(
-        process.env.TWITCH_CLIENT_ID!,
-        accessToken,
-        job.title,
-        job.system.title
-      );
-
-      await prisma.game.create({
-        data: {
-          title: metadata.title ?? job.title,
-          fileName: job.fileName,
-          file: job.file,
-          releaseDate: metadata.releaseDate ?? 0,
-          rating: metadata.total_rating,
-          summary: metadata.summary ?? "",
-          coverArt: metadata.coverArt,
-          backgroundImage: metadata.backgroundImage,
-          system: {
-            connectOrCreate: {
-              where: { title: job.system.title },
-              create: {
-                title: job.system.title,
-                extension: job.system.extension,
-              },
-            },
-          },
-          gameGenres: metadata.genres
-            ? {
-                create: metadata.genres.map((genre) => ({
-                  genre: {
-                    connectOrCreate: {
-                      where: { name: genre.name },
-                      create: { name: genre.name },
-                    },
-                  },
-                })),
-              }
-            : undefined,
-        },
-      });
-
-      return metadata;
+export async function queueRom(rom: Rom) {
+  await prisma.metadataJob.create({
+    data: {
+      title: rom.title,
+      fileName: rom.fileName,
+      file: rom.file,
+      systemTitle: rom.system.title,
+      systemExtension: rom.system.extension,
+      status: "PENDING",
     },
-    {
-      maxAttempts: 3,
-      backoffMs: 1000,
-      onRetry: (attempt, error) => {
-        console.log(
-          `Retry attempt ${attempt} for ${job.title}:`,
-          error.message
-        );
-      },
-      shouldRetry: (error) => {
-        let message = error.message.toLowerCase();
-        return (
-          message.includes("rate limit") ||
-          message.includes("network") ||
-          message.includes("timeout")
-        );
-      },
-    }
+  });
+}
+
+/** File names already in the library or on their way into it. */
+export async function listRomFileNames() {
+  let [games, jobs] = await Promise.all([
+    prisma.game.findMany({ select: { fileName: true } }),
+    prisma.metadataJob.findMany({
+      where: { status: { in: ["PENDING", "PROCESSING"] } },
+      select: { fileName: true },
+    }),
+  ]);
+  return [...new Set([...games, ...jobs].map(({ fileName }) => fileName))];
+}
+
+export async function hasWaitingRoms() {
+  return (
+    (await prisma.metadataJob.count({
+      where: { status: { in: ["PENDING", "PROCESSING"] } },
+    })) > 0
   );
 }
 
-export async function processQueuedGames(maxJobs = 100, batchSize = 10) {
-  let processedCount = 0;
-  // Fetch the token once up front: fail fast (leaving every job PENDING and
-  // re-runnable) when credentials are bad, instead of marking each job FAILED.
-  let accessToken = await getIGDBAccessToken();
+/** Null when nothing has been imported since the server started. */
+export async function importStatus(): Promise<ImportStatus | null> {
+  if (current.firstJobId === null) return null;
+  // Never select `file` here: each one is a whole ROM
+  let jobs = await prisma.metadataJob.findMany({
+    where: { id: { gte: current.firstJobId } },
+    select: { title: true, status: true, error: true },
+    orderBy: { id: "asc" },
+  });
+  let completed = jobs.filter((job) => job.status === "COMPLETED");
+  return {
+    isRunning: current.isRunning,
+    problem: current.problem,
+    total: jobs.length,
+    added: completed.length,
+    lookingUp:
+      jobs.find((job) => job.status === "PROCESSING")?.title ?? null,
+    failed: jobs
+      .filter((job) => job.status === "FAILED")
+      .map(({ title, error }) => ({ title, reason: error ?? "Unknown" })),
+    withoutDetails: completed
+      .filter((job) => job.error !== null)
+      .map((job) => job.title),
+  };
+}
 
-  while (processedCount < maxJobs) {
-    try {
-      let pendingJobs = await prisma.metadataJob.findMany({
-        where: { status: "PENDING" },
-        take: batchSize,
-        select: {
-          id: true,
-          title: true,
-          file: true,
-          fileName: true,
-          systemTitle: true,
-          systemExtension: true,
-        },
-      });
-
-      if (pendingJobs.length === 0) {
-        console.log("No more pending jobs found.");
-        break;
-      }
-
-      for (let job of pendingJobs) {
-        try {
-          console.log(`Processing: ${job.title}`);
-
-          await prisma.metadataJob.update({
-            where: { id: job.id },
-            data: { status: "PROCESSING" },
-          });
-
-          await processGameMetadata(
-            {
-              title: job.title,
-              fileName: job.fileName,
-              file: job.file,
-              system: {
-                title: job.systemTitle,
-                extension: job.systemExtension,
-              },
-            },
-            accessToken
-          );
-
-          await prisma.metadataJob.update({
-            where: { id: job.id },
-            data: { status: "COMPLETED" },
-          });
-
-          processedCount++;
-          console.log(`${job.title} completed processing and inserted`);
-
-          if (processedCount >= maxJobs) break;
-        } catch (error) {
-          console.error(`Error processing ${job.title}:`, error);
-          await prisma.metadataJob.update({
-            where: { id: job.id },
-            data: {
-              status: "FAILED",
-              error: error instanceof Error ? error.message : String(error),
-            },
-          });
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, 250)); // IGDB rate limit
-      }
-    } catch (error) {
-      console.error("Error in processing batch:", error);
-      break;
-    }
-  }
-
-  console.log(`Finished processing. Total jobs processed: ${processedCount}`);
-
+/**
+ * Start on the waiting ROMs, unless an import is already on them. Returns once
+ * it's under way, not once it's done: `importStatus` says how it's going.
+ */
+export async function startImport({ isRetry = false } = {}) {
+  if (current.isRunning) return;
+  current.isRunning = true;
   try {
+    // Left like this by a server that stopped halfway through one
+    await prisma.metadataJob.updateMany({
+      where: { status: "PROCESSING" },
+      data: { status: "PENDING" },
+    });
+    let first = await nextWaiting({ id: true });
+    if (!first) {
+      current.isRunning = false;
+      return;
+    }
+    // A retry is still the same import, with the ones that worked counted in
+    if (!isRetry || current.firstJobId === null) current.firstJobId = first.id;
+    current.problem = null;
+  } catch (error) {
+    current.isRunning = false;
+    throw error;
+  }
+  void run();
+}
+
+/** Put the ones that failed back in the queue, and start again. */
+export async function retryImport() {
+  if (current.isRunning) return;
+  if (current.firstJobId !== null) {
+    await prisma.metadataJob.updateMany({
+      where: { id: { gte: current.firstJobId }, status: "FAILED" },
+      data: { status: "PENDING", error: null },
+    });
+  }
+  await startImport({ isRetry: true });
+}
+
+async function run() {
+  try {
+    // Before touching any job, so wrong credentials leave them all waiting
+    // instead of failing every one.
+    let accessToken: string;
+    try {
+      accessToken = await getIGDBAccessToken();
+    } catch {
+      current.problem =
+        "Twitch wouldn't let the server sign in, so it can't look games up. Check TWITCH_CLIENT_ID and TWITCH_SECRET.";
+      return;
+    }
+
+    for (;;) {
+      let job = await nextWaiting({
+        id: true,
+        title: true,
+        fileName: true,
+        file: true,
+        systemTitle: true,
+        systemExtension: true,
+      });
+      if (!job) break;
+      await addGame(job, accessToken);
+      await new Promise((done) => setTimeout(done, IGDB_RATE_LIMIT_PAUSE_MS));
+    }
+
     await prisma.settings.upsert({
       where: { id: 1 },
       update: { onboardingComplete: new Date() },
       create: { id: 1, onboardingComplete: new Date() },
     });
   } catch (error) {
-    console.error("Error updating settings:", error);
+    console.error("Import stopped:", error);
+    current.problem =
+      "Something went wrong on the server. The games that aren't in yet are still waiting.";
+  } finally {
+    current.isRunning = false;
   }
+}
 
-  return processedCount;
+function nextWaiting<Select extends Record<string, true>>(select: Select) {
+  return prisma.metadataJob.findFirst({
+    where: { status: "PENDING" },
+    orderBy: { id: "asc" },
+    select,
+  });
+}
+
+type WaitingRom = {
+  id: number;
+  title: string;
+  fileName: string;
+  file: Uint8Array<ArrayBuffer>;
+  systemTitle: string;
+  systemExtension: string;
+};
+
+async function addGame(job: WaitingRom, accessToken: string) {
+  await prisma.metadataJob.update({
+    where: { id: job.id },
+    data: { status: "PROCESSING" },
+  });
+
+  try {
+    let metadata = await lookUp(job.title, job.systemTitle, accessToken);
+    // Both or neither, or a restart in between would add the game again
+    await prisma.$transaction([
+      prisma.game.create({
+        data: {
+          ...detailsFrom(metadata),
+          title: metadata.title ?? job.title,
+          fileName: job.fileName,
+          file: job.file,
+          system: {
+            connectOrCreate: {
+              where: { title: job.systemTitle },
+              create: { title: job.systemTitle, extension: job.systemExtension },
+            },
+          },
+        },
+      }),
+      prisma.metadataJob.update({
+        where: { id: job.id },
+        data: {
+          status: "COMPLETED",
+          error: metadata.id === undefined ? NOTHING_FOUND : null,
+          // The game has the ROM now. Keeping it here too doubles the database.
+          file: new Uint8Array(),
+        },
+      }),
+    ]);
+    cache.clear();
+  } catch (error) {
+    console.error(`Couldn't add ${job.title}:`, error);
+    await prisma.metadataJob.update({
+      where: { id: job.id },
+      data: {
+        status: "FAILED",
+        error: error instanceof Error ? error.message : String(error),
+      },
+    });
+  }
+}
+
+export async function lookUp(
+  title: string,
+  system: string,
+  accessToken: string
+) {
+  return await withRetry(
+    () =>
+      fetchGameMetadata(
+        process.env.TWITCH_CLIENT_ID!,
+        accessToken,
+        title,
+        system
+      ),
+    {
+      maxAttempts: 3,
+      backoffMs: 1000,
+      shouldRetry: ({ message }) =>
+        /\(429\)|network|timeout|fetch failed/i.test(message),
+    }
+  );
+}
+
+/** What IGDB said about a game, as the database keeps it. */
+export function detailsFrom(metadata: GameMetaData | NoGameMetadata) {
+  return {
+    releaseDate: metadata.releaseDate ?? 0,
+    rating:
+      metadata.total_rating === undefined
+        ? undefined
+        : Math.round(metadata.total_rating),
+    summary: metadata.summary ?? "",
+    coverArt: metadata.coverArt as Uint8Array<ArrayBuffer> | undefined,
+    backgroundImage: metadata.backgroundImage as
+      | Uint8Array<ArrayBuffer>
+      | undefined,
+    gameGenres: metadata.genres && {
+      create: metadata.genres.map(({ name }) => ({
+        genre: { connectOrCreate: { where: { name }, create: { name } } },
+      })),
+    },
+  };
 }

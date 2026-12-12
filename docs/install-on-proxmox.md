@@ -125,8 +125,9 @@ If it doesn't, `sudo docker compose logs app` says why.
 ## 5. Sign in and add games
 
 Open the address on your own computer and sign in **before telling anyone else**:
-the first person in becomes the admin. It then asks for your ROM folder, up to
-250 files at a time, and looks up the art and details.
+the first person in becomes the admin. It then asks for your ROM folder, uploads
+the games in it, and looks up their art and details. Add more later from
+**Settings**.
 
 For everything else you play on, see
 [Put it on your devices](household-setup.md#3-put-it-on-your-devices). If a device

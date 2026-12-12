@@ -25,39 +25,6 @@ export async function getFilesRecursively(dir: string): Promise<string[]> {
   return files.flat();
 }
 
-export function filterOutUnsupportedFileTypes(
-  files: {
-    title: string;
-    fileName: string;
-    file: ArrayBuffer;
-    system: {
-      extension: string;
-      title: string;
-    };
-  }[],
-  extensions: string[]
-) {
-  return files.filter((file) =>
-    extensions.includes(path.extname(file.fileName).toLowerCase())
-  );
-}
-
-export function findUniqueFileNames(
-  storedFiles: string[],
-  files: {
-    title: string;
-    fileName: string;
-    file: ArrayBuffer;
-    system: {
-      extension: string;
-      title: string;
-    };
-  }[]
-) {
-  let storedFilesSet = new Set(storedFiles);
-  return files.filter((file) => !storedFilesSet.has(file.fileName));
-}
-
 function prettifyROMTitles(filePath: string): string {
   let fileName = path.basename(filePath, path.extname(filePath));
   if (!fileName) {
@@ -75,30 +42,24 @@ function prettifyROMTitles(filePath: string): string {
   return title;
 }
 
-export async function processUploadedDirectory(
-  files: File[],
-  supportedExtensions: string[]
-) {
-  let processedFiles = [];
+export type Rom = {
+  title: string;
+  fileName: string;
+  file: Uint8Array<ArrayBuffer>;
+  system: { title: string; extension: string };
+};
 
-  for (let i = 0; i < files.length; i++) {
-    let file = files[i];
-    let extension = path.extname(file.name).toLowerCase();
-
-    if (supportedExtensions.includes(extension)) {
-      let system = SUPPORTED_SYSTEMS_WITH_EXTENSIONS.find(
-        (sys) => sys.extension === extension
-      );
-
-      if (system) {
-        processedFiles.push({
-          title: prettifyROMTitles(file.name),
-          fileName: path.basename(file.name),
-          file: await file.arrayBuffer(),
-          system: system,
-        });
-      }
-    }
-  }
-  return processedFiles;
+/** Null for a file that isn't a ROM of a system we play. */
+export async function readRom(file: File): Promise<Rom | null> {
+  let extension = path.extname(file.name).toLowerCase();
+  let system = SUPPORTED_SYSTEMS_WITH_EXTENSIONS.find(
+    (system) => system.extension === extension
+  );
+  if (!system) return null;
+  return {
+    title: prettifyROMTitles(file.name),
+    fileName: path.basename(file.name),
+    file: new Uint8Array(await file.arrayBuffer()),
+    system,
+  };
 }

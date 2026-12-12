@@ -32,12 +32,6 @@ merging, add `-b feat/household-cloud` to the `git clone` line.
   checked, and found the bug that `allowedActionOrigins` in
   `react-router.config.ts` now fixes: every form was refused.
 
-## Worth doing after that
-
-- Finished import jobs keep a second copy of every ROM in the `metadata_job`
-  table, which about doubles the database. Drop the copy when a job completes
-  (`app/lib/jobs.ts`), and keep it for failed jobs so they can be retried.
-
 ## Getting it running for development
 
 `.env` and the database aren't in the repository. Any new database will do.

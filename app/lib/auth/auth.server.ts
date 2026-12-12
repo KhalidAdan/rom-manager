@@ -126,3 +126,12 @@ export async function requireApiUser(request: Request) {
   }
   return user;
 }
+
+/** requireApiUser, for what only admins may do. */
+export async function requireApiAdmin(request: Request) {
+  let user = await requireApiUser(request);
+  if (!hasPermission(user, { adminOnly: true })) {
+    throw Response.json({ error: "Admins only" }, { status: 403 });
+  }
+  return user;
+}
