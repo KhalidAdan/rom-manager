@@ -11,6 +11,7 @@
     "lint": "eslint --cache --cache-location ./node_modules/.cache/eslint .",
     "start": "react-router-serve ./build/server/index.js",
     "link": "tsx scripts/link.ts",
+    "details": "tsx scripts/fill-in-details.ts",
     "typecheck": "react-router typegen && tsc"
   },
   "dependencies": {

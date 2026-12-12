@@ -3,7 +3,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/atoms/card";
@@ -18,30 +17,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/atoms/table";
-import { useIsSubmitting } from "@/hooks/use-is-submitting";
+import { RomUploader } from "@/components/organisms/rom-uploader";
 import { requireAdmin, requireUser } from "@/lib/auth/auth.server";
 import { UserRoles } from "@/lib/auth/providers.server";
 import { cache } from "@/lib/cache/cache.server";
-import { MAX_FILES, SUPPORTED_SYSTEMS_WITH_EXTENSIONS } from "@/lib/const";
-import {
-  filterOutUnsupportedFileTypes,
-  findUniqueFileNames,
-  processUploadedDirectory,
-} from "@/lib/fs.server";
 import { DetailsIntent } from "@/lib/intents";
-import { processQueuedGames, queueGamesForProcessing } from "@/lib/jobs";
 import { prisma } from "@/lib/prisma.server";
 import { RefusalReason } from "@/lib/refusal-reasons";
 import { cn } from "@/lib/utils";
-import {
-  getFormProps,
-  getInputProps,
-  Submission,
-  useForm,
-} from "@conform-to/react";
-import { getZodConstraint, parseWithZod } from "@conform-to/zod/v4";
-import { FileWarning, Info, Loader } from "lucide-react";
-import { useCallback, useState } from "react";
+import { Submission } from "@conform-to/react";
+import { parseWithZod } from "@conform-to/zod/v4";
 import {
   ActionFunctionArgs,
   data,
@@ -55,38 +40,12 @@ import {
 import { z } from "zod";
 
 enum Intent {
-  UPLOAD_ROMS = "upload-roms",
   DISALLOW_SIGNUP = "disallow-signup",
   ALLOW_SIGNUP = "allow-signup",
   UPDATE_SHOW_CATEGORY_RECS = "update-show-category-recs",
   UPDATE_SHOW_DISCOVERY = "update-show-discovery",
   UPDATE_SPOTLIGHT_INCOMPLETE_GAME = "update-spotlight-incomplete-game",
 }
-
-let FolderScanSchema = z.object({
-  id: z.number().optional(),
-  intent: z.literal(Intent.UPLOAD_ROMS),
-  roms: z
-    .array(z.instanceof(File))
-    .min(1, "Please select at least one ROM file")
-    .max(
-      MAX_FILES,
-      `Too many files selected. Please select ${MAX_FILES} or fewer files.`
-    )
-    .refine(
-      (files) =>
-        files.every((file) =>
-          SUPPORTED_SYSTEMS_WITH_EXTENSIONS.map(
-            (system) => system.extension
-          ).some((ext) => file.name.toLowerCase().endsWith(ext))
-        ),
-      `All files must be of supported types: ${SUPPORTED_SYSTEMS_WITH_EXTENSIONS.map(
-        (system) => system.title
-      ).join(", ")}`
-    ),
-});
-
-type FolderScanSchema = z.infer<typeof FolderScanSchema>;
 
 let AllowSignup = z.object({
   userId: z.number(),
@@ -174,55 +133,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
   };
 }
 
-async function scrapeROMFolder(submission: Submission<FolderScanSchema>) {
-  if (submission.status !== "success") {
-    return data(submission.reply(), {
-      status: submission.status === "error" ? 400 : 200,
-    });
-  }
-
-  let { roms, intent } = submission.value;
-
-  if (intent !== Intent.UPLOAD_ROMS) {
-    return data(
-      submission.reply({ formErrors: ["Received an unknown intent"] }),
-      { status: 400 }
-    );
-  }
-
-  let extensions = SUPPORTED_SYSTEMS_WITH_EXTENSIONS.map(
-    (system) => system.extension
-  );
-
-  let rawDiskFiles = await processUploadedDirectory(roms, extensions);
-
-  let dbFiles = await prisma.game.findMany({
-    select: {
-      id: true,
-      fileName: true,
-    },
-  });
-
-  let allFiles = filterOutUnsupportedFileTypes(rawDiskFiles, extensions);
-  let newFiles = findUniqueFileNames(
-    dbFiles.map((db) => db.fileName),
-    allFiles.map((file) => file)
-  );
-
-  console.log("Files to be queued for processing:", newFiles);
-  await queueGamesForProcessing(newFiles);
-  try {
-    console.log("Starting processing of files...");
-    let processedCount = await processQueuedGames(150);
-    console.log(`ROM processing complete! Processed ${processedCount} files.`);
-
-    return redirect("/explore");
-  } catch (error) {
-    console.error("Folder scanning transaction failed: ", error);
-    return data(submission.reply(), { status: 500 });
-  }
-}
-
 async function allowSignup(submission: Submission<AllowSignup>) {
   if (submission.status !== "success") {
     return data(submission.reply(), {
@@ -297,13 +207,6 @@ export async function action({ request }: ActionFunctionArgs) {
   let intent = formData.get("intent");
 
   switch (intent) {
-    case Intent.UPLOAD_ROMS: {
-      let submission = parseWithZod(formData, {
-        schema: FolderScanSchema,
-      });
-      cache.clear();
-      return await scrapeROMFolder(submission);
-    }
     case Intent.ALLOW_SIGNUP: {
       let submission = parseWithZod(formData, {
         schema: AllowSignup,
@@ -331,7 +234,6 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function SettingsPage() {
-  let [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   let data = useLoaderData<{
     settings: {
       id: number;
@@ -369,62 +271,15 @@ export default function SettingsPage() {
   }>();
 
   let {
-    settings: { id, showCategoryRecs, showDiscovery, spotlightIncompleteGame },
+    settings: { showCategoryRecs, showDiscovery, spotlightIncompleteGame },
     users,
     gamesLocked,
   } = data;
 
-  let [form, fields] = useForm({
-    constraint: getZodConstraint(FolderScanSchema),
-    shouldValidate: "onSubmit",
-    onValidate({ formData }) {
-      return parseWithZod(formData, { schema: FolderScanSchema });
-    },
-    defaultValue: {
-      id,
-    },
-  });
-
   let fetcher = useFetcher({ key: "settings-fetcher" });
-  let isSubmitting = useIsSubmitting({
-    formMethod: "POST",
-    formAction: "/settings",
-  });
-
   let handleCheckboxChange = (intent: Intent, checked: boolean) => {
     fetcher.submit({ intent, value: checked.toString() }, { method: "POST" });
   };
-
-  let handleFileChange = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      let files = event.target.files;
-      if (files) {
-        let filteredFiles = Array.from(files).filter((file) =>
-          SUPPORTED_SYSTEMS_WITH_EXTENSIONS.some((system) =>
-            file.name.toLowerCase().endsWith(system.extension)
-          )
-        );
-        console.log(filteredFiles);
-        setSelectedFiles(filteredFiles);
-      }
-    },
-    []
-  );
-
-  let handleSubmit = useCallback(
-    (event: React.FormEvent<HTMLFormElement>) => {
-      console.log(selectedFiles);
-      event.preventDefault();
-      let formData = new FormData();
-      formData.append("intent", Intent.UPLOAD_ROMS);
-      selectedFiles.forEach((file) => formData.append("roms", file));
-      fetcher.submit(formData, {
-        method: "POST",
-        encType: "multipart/form-data",
-      });
-    },
-    [selectedFiles, fetcher]
-  );
 
   return (
     <div className="min-h-screen p-8 bg-muted/15">
@@ -455,63 +310,14 @@ export default function SettingsPage() {
         <div className="grid gap-6">
           <Card>
             <CardHeader>
-              <CardTitle>ROM Folder Settings</CardTitle>
+              <CardTitle>Add games</CardTitle>
               <CardDescription>
-                Manage your ROM folder location and scan for updates
+                They're copied to the server, so everyone here can borrow them.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <fetcher.Form
-                className="grid gap-6"
-                {...getFormProps(form)}
-                method="POST"
-                encType="multipart/form-data"
-                onSubmit={handleSubmit}
-              >
-                <Input {...getInputProps(fields.id, { type: "hidden" })} />
-                <div className="grid gap-2">
-                  <Label htmlFor={fields.roms.id}>Rom folder location</Label>
-                  <Input
-                    className="w-full"
-                    {...getInputProps(fields.roms, {
-                      type: "file",
-                    })}
-                    onChange={handleFileChange}
-                    webkitdirectory=""
-                    directory=""
-                    multiple
-                  />
-                  <p className="flex items-center gap-2 pt-1 text-sm">
-                    <Info className="text-blue-500" size={18} /> ROMSTHO
-                    automatically upload your ROMs to your local database (on
-                    your computer via SQLite) so you can edit this location to
-                    scan other folders
-                  </p>
-                  <p className="flex items-center gap-2 pt-1 text-sm">
-                    <FileWarning className="text-amber-500" size={18} /> If your
-                    ROMs were renamed since last scrape, then they will be
-                    re-added to your local database and you will see duplicates!
-                  </p>
-                </div>
-              </fetcher.Form>
+              <RomUploader />
             </CardContent>
-            <CardFooter>
-              <Button
-                form={form.id}
-                name="intent"
-                value={Intent.UPLOAD_ROMS}
-                type="submit"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader className="animate-spin mr-2" /> Scraping...
-                  </>
-                ) : (
-                  "Select ROM folder"
-                )}
-              </Button>
-            </CardFooter>
           </Card>
 
           <Card>
@@ -594,9 +400,11 @@ export default function SettingsPage() {
                       </TableRow>
                     ))
                   ) : (
-                    <p className="text-center my-4">
-                      No users yet, invite some people to sign up!
-                    </p>
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center py-4">
+                        No users yet, invite some people to sign up!
+                      </TableCell>
+                    </TableRow>
                   )}
                 </TableBody>
               </Table>
@@ -657,9 +465,11 @@ export default function SettingsPage() {
                       </TableRow>
                     ))
                   ) : (
-                    <p className="text-center my-4">
-                      No borrow vouchers have been given out
-                    </p>
+                    <TableRow>
+                      <TableCell colSpan={4} className="text-center py-4">
+                        No borrow vouchers have been given out
+                      </TableCell>
+                    </TableRow>
                   )}
                 </TableBody>
               </Table>
