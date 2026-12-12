@@ -28,7 +28,10 @@ relative to the project root (Prisma 7 config), so the default is
 `file:./prisma/dev.db`. After pulling, bring it up to date with
 `npx prisma migrate deploy`, then generate again.
 
-Tests run against throwaway databases, never yours: `npm test`.
+Tests run against throwaway databases, never yours: `npm test`. There are two kinds, and that runs both:
+
+- `*.spec.ts` covers the server, in Node.
+- `*.browser.spec.tsx` covers pages in a real browser, using the Chrome you have installed. `npm run test:browser` runs only these, and adding `-- --browser.headless=false` lets you watch. They show a page with made-up data, so signing in and real server rendering are still worth trying by hand.
 
 ## Working with EmulatorJS
 

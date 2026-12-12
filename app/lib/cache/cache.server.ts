@@ -31,7 +31,8 @@ export let globalVersions = remember("globalVersions", () => ({
 }));
 
 export function updateVersion(key: keyof GlobalVersions) {
-  globalVersions[key] = Date.now();
+  // Always a new number, even twice in the same millisecond
+  globalVersions[key] = Math.max(Date.now(), globalVersions[key] + 1);
 }
 
 export function generateETag(

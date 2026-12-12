@@ -1,19 +1,9 @@
-import path from "path";
-import tsconfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
 
+// For one of them, pass its file with --config. Choosing it with --project
+// works too, but leaves the other half started, and takes 10 seconds to exit.
 export default defineConfig({
-  plugins: [tsconfigPaths()],
   test: {
-    environment: "node",
-    globals: true,
-    setupFiles: [],
-    include: ["**/*.spec.{js,jsx,ts,tsx}"],
-    exclude: ["node_modules", "build", ".react-router"],
-  },
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./app"),
-    },
+    projects: ["./vitest.server.config.ts", "./vitest.browser.config.ts"],
   },
 });

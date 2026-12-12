@@ -253,6 +253,8 @@ Prioritize by **likelihood × impact**. Test money paths, auth, data-loss paths,
 
 Use **jsdom/happy-dom** for the bulk of fast component/integration tests. Use **Browser Mode** (stable since Vitest 4) when you need real layout/rendering fidelity: `color-contrast` a11y checks (jsdom returns "incomplete" because it does no layout), focus/tab order, `IntersectionObserver`/`ResizeObserver`, real CSS, and visual snapshots. Many teams run a hybrid: jsdom project + browser project via `test.projects`.
 
+**In this repo:** there is no jsdom. Pages and components are tested in Browser Mode (`*.browser.spec.tsx`). React Router's Vite plugin strips `loader` and `action` from a route there, so `createRoutesStub` can show the real page with a stand-in loader. Type the stand-in's data from the real loader, so the two can't drift apart. Any `console.error` fails a test, which catches HTML that won't hydrate.
+
 ---
 
 ## 3. Testing React Router (v7/v8)
