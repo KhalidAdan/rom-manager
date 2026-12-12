@@ -4,15 +4,15 @@ export const SUPPORTED_SYSTEMS_WITH_EXTENSIONS = SYSTEMS.flatMap((system) =>
   system.extensions.map((extension) => ({ extension, title: system.title }))
 );
 
-export const MAX_FILES = 250;
 export const MAX_UPLOAD_SIZE = 1024 * 1024 * 5;
 export const ROM_MAX_SIZE = 1024 * 1024 * 24;
 
-export const CATEGORY_MAIN_GAME = 0;
-export const CATEGORY_BUNDLE = 3;
-export const CATEGORY_REMAKE = 8;
-export const CATEGORY_EXPANDED_GAME = 10;
-export const CATEGORY_PORT = 11;
+// IGDB's numbers for what kind of thing an entry is
+export const GAME_TYPE_MAIN_GAME = 0;
+export const GAME_TYPE_BUNDLE = 3;
+export const GAME_TYPE_REMAKE = 8;
+export const GAME_TYPE_EXPANDED_GAME = 10;
+export const GAME_TYPE_PORT = 11;
 
 export const CACHE_TTL = 900_000;
 export const CLIENT_CACHE_TTL = 300_000;

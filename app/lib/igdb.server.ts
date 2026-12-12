@@ -1,12 +1,12 @@
 import {
-  CATEGORY_BUNDLE,
-  CATEGORY_EXPANDED_GAME,
-  CATEGORY_MAIN_GAME,
-  CATEGORY_PORT,
-  CATEGORY_REMAKE,
+  GAME_TYPE_BUNDLE,
+  GAME_TYPE_EXPANDED_GAME,
+  GAME_TYPE_MAIN_GAME,
+  GAME_TYPE_PORT,
+  GAME_TYPE_REMAKE,
+  MAX_UPLOAD_SIZE,
 } from "@/lib/const";
 import { z } from "zod";
-import { MAX_UPLOAD_SIZE } from "./const";
 
 let Artwork = z.object({
   id: z.number(),
@@ -38,7 +38,6 @@ let Platforms = z.object({
 let Game = z.object({
   id: z.number(),
   artworks: z.array(Artwork).optional(),
-  category: z.number().optional(),
   cover: Cover.optional(),
   first_release_date: z.number().optional(),
   genres: z.array(Genres).optional(),
@@ -74,8 +73,8 @@ let GameMetaData = Game.pick({
 
 let NoGameMetadata = GameMetaData.partial();
 
-type GameMetaData = z.infer<typeof GameMetaData>;
-type NoGameMetadata = z.infer<typeof NoGameMetadata>;
+export type GameMetaData = z.infer<typeof GameMetaData>;
+export type NoGameMetadata = z.infer<typeof NoGameMetadata>;
 
 export async function getIGDBAccessToken() {
   let tokenUrl = "https://id.twitch.tv/oauth2/token";
@@ -109,6 +108,17 @@ export async function getIGDBAccessToken() {
 // support, so that one is matched by platform id.
 const IGDB_PLATFORM_FILTERS: Record<string, string> = { GB: "platforms = 33" };
 
+// What counts as the game itself, rather than a hack, an episode or a DLC.
+// IGDB used to call this `category`. It emptied that field without removing
+// it, so asking by it finds nothing and reports no error.
+const IGDB_GAME_TYPES = [
+  GAME_TYPE_MAIN_GAME,
+  GAME_TYPE_BUNDLE,
+  GAME_TYPE_REMAKE,
+  GAME_TYPE_EXPANDED_GAME,
+  GAME_TYPE_PORT,
+].join(",");
+
 export async function fetchGameMetadata(
   clientId: string,
   accessToken: string,
@@ -122,13 +132,13 @@ export async function fetchGameMetadata(
       "Client-ID": clientId,
       Authorization: `Bearer ${accessToken}`,
     },
-    body: `fields id, name, summary, total_rating, total_rating_count, platforms.name, cover.*, first_release_date, genres.name, artworks.url, category;
-search "${searchQuery}";
-where ${IGDB_PLATFORM_FILTERS[platform] ?? `platforms.abbreviation = "${platform}"`} & category = (${CATEGORY_MAIN_GAME},${CATEGORY_BUNDLE},${CATEGORY_REMAKE},${CATEGORY_EXPANDED_GAME},${CATEGORY_PORT});
-limit 1;`.trim(),
+    body: `fields id, name, summary, total_rating, platforms.name, cover.*, first_release_date, genres.name, artworks.url;
+search "${searchQuery.replaceAll('"', "")}";
+where ${IGDB_PLATFORM_FILTERS[platform] ?? `platforms.abbreviation = "${platform}"`} & game_type = (${IGDB_GAME_TYPES});
+limit 1;`,
   });
   if (!response.ok) {
-    throw new Error(`HTTP error! status: ${response.status}`);
+    throw new Error(`IGDB couldn't answer (${response.status})`);
   }
 
   let gameData = await response.json();
