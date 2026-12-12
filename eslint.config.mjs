@@ -16,6 +16,9 @@ export default tseslint.config(
       ".react-router/",
       "app/generated/",
       "--sql-queries-no-merge/",
+      // The TV app's emulators, and what Xcode makes of it
+      "tv/.cores-build/",
+      "tv/build/",
     ],
   },
 

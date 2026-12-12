@@ -52,8 +52,15 @@ Everything else uses the small `Emulator` interface in `types.ts`.
 `player-controller.ts` runs a sitting from "finding your save" to "save and
 quit", and is tested without a browser against the real server code.
 
+The Apple TV has no browser, so it has an app of its own in `tv/`
+([tv/README.md](../tv/README.md)): the same three emulators, at the same
+versions, with couch mode's shelves around them. To the server it's another
+device. It signs in with a code, reads `/api/couch`, and uses the same routes
+for sessions and saves as a browser does.
+
 Adding a system: add its core to `public/emulatorjs/data/cores`, then one entry
-in `app/lib/systems.ts`.
+in `app/lib/systems.ts`. For the Apple TV as well, add the core to
+`tv/build-cores.sh` at the same version, and an entry in `GameSystem.swift`.
 
 # Where it could go next
 

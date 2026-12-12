@@ -7,6 +7,7 @@ Steam Deck, phone. Games run on the device, and saves follow you between them.
 - **Pick up mid-level** on another device
 - **Take games offline** and have the saves upload when you're back
 - **Controller first**, with a couch mode for the TV and the Deck
+- **On the Apple TV**, as an app of its own ([tv/README.md](tv/README.md))
 - **Pocket ID** sign-in, or plain accounts
 
 Installing it on a server: [docs/install-on-proxmox.md](docs/install-on-proxmox.md).

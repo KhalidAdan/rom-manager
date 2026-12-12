@@ -26,3 +26,9 @@ app/generated/
 
 # What a failed browser test looked like
 __screenshots__/
+
+# The TV app: built by tv/build-cores.sh and xcodegen
+/tv/Cores/
+/tv/.cores-build/
+/tv/*.xcodeproj/
+/tv/build/

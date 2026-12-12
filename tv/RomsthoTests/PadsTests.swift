@@ -1,0 +1,56 @@
+import XCTest
+@testable import Romstho
+
+@MainActor
+final class PadsTests: XCTestCase {
+    private final class Pad {}
+
+    private let a = Int(RETRO_DEVICE_ID_JOYPAD_A), start = Int(RETRO_DEVICE_ID_JOYPAD_START), select = Int(RETRO_DEVICE_ID_JOYPAD_SELECT)
+    private let first = Pad(), second = Pad()
+    private var held: [ObjectIdentifier: Set<Int>] = [:]
+    private var menus = 0
+
+    private lazy var pads: Pads = {
+        let pads = Pads()
+        pads.controllers = { [self] in [first, second].map { (ObjectIdentifier($0), held[ObjectIdentifier($0)] ?? []) } }
+        pads.onMenu = { [self] in menus += 1 }
+        return pads
+    }()
+
+    private func hold(_ buttons: Set<Int>, on pad: Pad) {
+        held[ObjectIdentifier(pad)] = buttons
+        pads.look()
+    }
+
+    func testWhoeverPressesFirstIsPlayerOne() {
+        hold([a], on: second)
+        XCTAssertTrue(pads.holds(0, a))
+
+        hold([start], on: first)
+
+        XCTAssertTrue(pads.holds(0, a), "and stays player one")
+        XCTAssertTrue(pads.holds(1, start))
+    }
+
+    func testSelectAndStartOpenTheMenuInsteadOfReachingTheGame() {
+        hold([select], on: first)
+        hold([select, start], on: first)
+
+        XCTAssertEqual(menus, 1)
+        XCTAssertFalse(pads.holds(0, start))
+    }
+
+    func testTheButtonThatClosedTheMenuDoesntReachTheGame() {
+        pads.block()
+        hold([a], on: first)
+        XCTAssertFalse(pads.holds(0, a))
+
+        pads.unblock()
+        pads.look()
+        XCTAssertFalse(pads.holds(0, a), "still held from the menu")
+
+        hold([], on: first)
+        hold([a], on: first)
+        XCTAssertTrue(pads.holds(0, a))
+    }
+}
