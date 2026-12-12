@@ -1,12 +1,15 @@
 import { vi } from "vitest";
 
-type Entry = {
+export type Entry = {
   name: string;
   /** IGDB's abbreviation, or 33 for the original Game Boy. */
   platform: string;
   gameType?: number;
   genres?: string[];
   rating?: number;
+  /** Other names for it, which a search doesn't look at. */
+  alsoKnownAs?: string[];
+  pictures?: "artwork" | "screenshots";
 };
 
 /**
@@ -42,12 +45,19 @@ export function fakeIgdb(entries: Entry[]) {
     if (/\bcategory\s*=/.test(query)) return Response.json([]);
 
     let types = /game_type = \(([\d,]+)\)/.exec(query)?.[1].split(",") ?? [];
+    let otherNameWords = [
+      ...query.matchAll(/alternative_names\.name ~ \*"([^"]+)"\*/g),
+    ].map(([, word]) => word);
     let found = entries.filter(
-      ({ platform, gameType = 0, ...entry }) =>
-        entry.name.toLowerCase().includes(name.toLowerCase()) &&
-        types.includes(String(gameType)) &&
-        (query.includes(`platforms.abbreviation = "${platform}"`) ||
-          query.includes(`platforms = ${platform} `))
+      (entry) =>
+        (otherNameWords.length > 0
+          ? otherNameWords.every((word) =>
+              entry.alsoKnownAs?.some((other) => has(other, word))
+            )
+          : has(entry.name, name) || has(name, entry.name)) &&
+        types.includes(String(entry.gameType ?? 0)) &&
+        (query.includes(`platforms.abbreviation = "${entry.platform}"`) ||
+          query.includes(`platforms = ${entry.platform} `))
     );
     let limit = Number(/limit (\d+)/.exec(query)?.[1] ?? 10);
     return Response.json(found.slice(0, limit).map(describeEntry));
@@ -56,7 +66,17 @@ export function fakeIgdb(entries: Entry[]) {
   return igdb;
 }
 
-function describeEntry({ name, genres = [], rating }: Entry, id: number) {
+/** Near enough to how IGDB matches: it doesn't mind case or punctuation. */
+function has(text: string, part: string) {
+  let simplify = (words: string) => words.toLowerCase().replace(/[^\w ]/g, "");
+  return simplify(text).includes(simplify(part));
+}
+
+function describeEntry(
+  { name, genres = [], rating, alsoKnownAs = [], pictures }: Entry,
+  id: number
+) {
+  let picture = [{ id: 1, url: "//images.igdb.com/igdb/t_thumb/a.jpg" }];
   return {
     id: id + 1000,
     name,
@@ -64,6 +84,9 @@ function describeEntry({ name, genres = [], rating }: Entry, id: number) {
     first_release_date: 1000080000,
     genres: genres.map((name, id) => ({ id, name })),
     total_rating: rating,
+    alternative_names: alsoKnownAs.map((name, id) => ({ id, name })),
+    artworks: pictures === "artwork" ? picture : undefined,
+    screenshots: pictures === "screenshots" ? picture : undefined,
     cover: {
       id: 1,
       alpha_channel: false,

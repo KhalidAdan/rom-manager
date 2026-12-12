@@ -97,6 +97,62 @@ describe("adding uploaded ROMs to the library", () => {
     expect(await libraryTitles()).toEqual(["Golden Sun"]);
   });
 
+  it("finds a fan-made game", async () => {
+    fakeIgdb([{ name: "Elibean Nights", platform: "GBA", gameType: 5 }]);
+    await upload("Fire Emblem - Elibean Nights.gba");
+
+    await startImport();
+
+    expect((await importToFinish()).withoutDetails).toEqual([]);
+  });
+
+  it("doesn't take a game for a fan-made version of it", async () => {
+    fakeIgdb([
+      {
+        name: "Fire Emblem The Binding Blade - Project Ember",
+        platform: "GBA",
+        gameType: 5,
+      },
+    ]);
+    await upload("Fire Emblem - The Binding Blade.gba");
+
+    await startImport();
+
+    expect((await importToFinish()).withoutDetails).toEqual([
+      "Fire Emblem The Binding Blade",
+    ]);
+  });
+
+  it("finds a game by another name, and calls it that", async () => {
+    fakeIgdb([
+      {
+        name: "Fire Emblem: Fuuin no Tsurugi",
+        alsoKnownAs: ["FE6", "Fire Emblem: The Binding Blade"],
+        platform: "GBA",
+      },
+    ]);
+    await upload("Fire Emblem - The Binding Blade.gba");
+
+    await startImport();
+    await importToFinish();
+
+    expect(await libraryTitles()).toEqual(["Fire Emblem: The Binding Blade"]);
+  });
+
+  it.each(["artwork", "screenshots"] as const)(
+    "takes a game's background from its %s",
+    async (pictures) => {
+      fakeIgdb([{ ...ADVANCE_WARS, pictures }]);
+      await upload("Advance Wars.gba");
+
+      await startImport();
+      await importToFinish();
+
+      let game = await prisma.game.findFirstOrThrow();
+      expect(game.backgroundImage?.byteLength).toBeGreaterThan(0);
+    }
+  );
+
   it("keeps the whole name of a game with a full stop in it", async () => {
     fakeIgdb([]);
     await upload("Super Mario Bros. Deluxe (USA, Europe).gbc");

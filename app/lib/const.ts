@@ -10,6 +10,7 @@ export const ROM_MAX_SIZE = 1024 * 1024 * 24;
 // IGDB's numbers for what kind of thing an entry is
 export const GAME_TYPE_MAIN_GAME = 0;
 export const GAME_TYPE_BUNDLE = 3;
+export const GAME_TYPE_MOD = 5;
 export const GAME_TYPE_REMAKE = 8;
 export const GAME_TYPE_EXPANDED_GAME = 10;
 export const GAME_TYPE_PORT = 11;
