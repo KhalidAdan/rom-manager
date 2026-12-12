@@ -30,11 +30,13 @@ export function ContinuePlaying({
           alt={title}
         />
         <div className="absolute inset-0 bg-linear-to-b from-black from-1% via-black/10 to-black to-99%" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_max(80vw,30vh)_at_center,var(--tw-gradient-stops))] from-transparent via-black/90 to-black" />
+        {/* An oval left clear on the right, beside the text. On a narrow screen
+            the text covers all of it, so there it's only less dark. */}
+        <div className="absolute inset-0 bg-radial-[ellipse_70%_75%_at_75%_45%] from-black/60 via-black/75 via-60% to-black/95 lg:from-transparent lg:via-black/60" />
       </div>
 
       <div className="relative z-10 flex flex-col justify-end h-full p-4 sm:p-8 lg:p-16 xl:p-20 2xl:max-w-[1900px] 2xl:mx-auto">
-        <div className="w-full lg:w-2/3 xl:w-1/2 dspace-y-4 md:space-y-6 mt-20">
+        <div className="w-full lg:w-2/3 xl:w-1/2 space-y-4 md:space-y-6 mt-20">
           <h2 className="text-xl font-bold tracking-normal">
             {random
               ? "We picked this for you, give it a try!"
@@ -43,7 +45,7 @@ export function ContinuePlaying({
           <h3 className="font-serif text-5xl sm:text-7xl 2xl:text-8xl 3xl:text-9xl">
             {title}
           </h3>
-          <Badge variant="outline" className="rounded">
+          <Badge variant="outline" className="rounded border-white/40">
             {system}
           </Badge>
           <p className="text-lg">{summary && truncateText(summary)}</p>
