@@ -42,7 +42,7 @@ Note: Any changes to EmulatorJS will need to be minified via public/emulatorjs/d
 
 ROM scanning is powered by IGDB, which requires a Twitch.tv client ID. Session secrets can be generated via `openssl rand -base64 32`. Follow the [IGDB documentation](https://api-docs.igdb.com/#getting-started) to set up your API access.
 
-If games were added without art or details, `npm run details` shows what it would find for them now, and `npm run details -- --save` saves it.
+If games are missing art or details, `npm run details` shows what it would fill in, and `npm run details -- --save` does it. It never changes what's there already.
 
 ## Important Notes
 
