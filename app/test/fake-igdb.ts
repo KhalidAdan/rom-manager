@@ -49,7 +49,8 @@ export function fakeIgdb(entries: Entry[]) {
         (query.includes(`platforms.abbreviation = "${platform}"`) ||
           query.includes(`platforms = ${platform} `))
     );
-    return Response.json(found.slice(0, 1).map(describeEntry));
+    let limit = Number(/limit (\d+)/.exec(query)?.[1] ?? 10);
+    return Response.json(found.slice(0, limit).map(describeEntry));
   });
 
   return igdb;

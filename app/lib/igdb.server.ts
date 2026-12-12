@@ -119,6 +119,22 @@ const IGDB_GAME_TYPES = [
   GAME_TYPE_PORT,
 ].join(",");
 
+/**
+ * IGDB puts a sequel or a 2-in-1 cartridge ahead of the game itself often
+ * enough ("Golden Sun" finds The Lost Age first), so the same name wins.
+ */
+function closestTo(title: string, games: { name: string }[]) {
+  return games.find(({ name }) => plain(name) === plain(title)) ?? games[0];
+}
+
+/** "Pokémon: Red" and "Pokemon Red" are the same name. */
+function plain(name: string) {
+  return name
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
 export async function fetchGameMetadata(
   clientId: string,
   accessToken: string,
@@ -135,14 +151,15 @@ export async function fetchGameMetadata(
     body: `fields id, name, summary, total_rating, platforms.name, cover.*, first_release_date, genres.name, artworks.url;
 search "${searchQuery.replaceAll('"', "")}";
 where ${IGDB_PLATFORM_FILTERS[platform] ?? `platforms.abbreviation = "${platform}"`} & game_type = (${IGDB_GAME_TYPES});
-limit 1;`,
+limit 10;`,
   });
   if (!response.ok) {
     throw new Error(`IGDB couldn't answer (${response.status})`);
   }
 
-  let gameData = await response.json();
-  let result = Game.safeParse(gameData[0]);
+  let result = Game.safeParse(
+    closestTo(searchQuery, await response.json())
+  );
   if (result.success === false) {
     return {
       id: undefined,
