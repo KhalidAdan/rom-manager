@@ -52,6 +52,19 @@ it("turns away a file that isn't a game", async () => {
   expect(answer.status).toBe(400);
 });
 
+it("knows a game by its own name, wherever it was in the folder", async () => {
+  let admin = await anAdmin();
+
+  // How browsers name a file that came from a chosen folder
+  await send(admin.id, new File(["a ROM"], "My ROMs/GBA/Metroid Fusion.gba"));
+
+  let job = await prisma.metadataJob.findFirstOrThrow({
+    where: { title: "Metroid Fusion" },
+  });
+  expect(job.fileName).toBe("Metroid Fusion.gba");
+  await prisma.metadataJob.deleteMany();
+});
+
 it("imports what was uploaded once the status page is opened", async () => {
   fakeIgdb([]);
   let admin = await anAdmin();
