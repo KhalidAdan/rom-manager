@@ -62,6 +62,19 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGNING_ALLOWED: NO
+  # Drives the app with the remote, from outside it
+  RomsthoWalk:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: RomsthoWalk
+    dependencies:
+      - target: Romstho
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.romstho.walk
+        CODE_SIGNING_ALLOWED: NO
 schemes:
   Romstho:
     build:
@@ -70,3 +83,4 @@ schemes:
     test:
       targets:
         - RomsthoTests
+        - RomsthoWalk

@@ -14,7 +14,7 @@ struct RomsthoApp: App {
         WindowGroup {
             Group {
                 if let sitting = model.sitting {
-                    PlayView(sitting: sitting).ignoresSafeArea().id(ObjectIdentifier(sitting))
+                    PlayView(sitting: sitting, onClose: { Task { await model.close() } }).ignoresSafeArea().id(ObjectIdentifier(sitting))
                 } else if let account = model.current {
                     CouchView(account: account).id(account.id)
                 } else if model.isAdding || model.people.isEmpty {
@@ -41,7 +41,10 @@ struct RomsthoApp: App {
 final class AppModel {
     private(set) var people = People.load()
     private(set) var current: Account?
-    private(set) var library: Library?
+    /// The shelves, and where on them you are. Kept here, so it's the same place when you come back from a game.
+    var couch = Couch()
+    /// Whether the shelves have come from the server yet.
+    private(set) var isStocked = false
     private(set) var sitting: Sitting?
     /// Why there's no library to show.
     private(set) var problem: String?
@@ -74,7 +77,8 @@ final class AppModel {
     }
 
     func choose(_ person: Account) {
-        library = nil
+        couch = Couch()
+        isStocked = false
         problem = nil
         current = person
         UserDefaults.standard.set(person.id, forKey: "lastPlayer")
@@ -90,7 +94,8 @@ final class AppModel {
         do {
             let library = try await account.server().library()
             guard current == account else { return }
-            self.library = library
+            couch.restock(library.shelves)
+            isStocked = true
             problem = nil
         } catch let refused as Server.Refused where refused.status == 401 {
             // Their sign-in ran out, or was ended in the browser: they need a new one
@@ -98,7 +103,7 @@ final class AppModel {
             current = nil
             isAdding = true
         } catch {
-            if library == nil { problem = error.localizedDescription }
+            if !isStocked { problem = error.localizedDescription }
         }
     }
 
@@ -117,6 +122,14 @@ final class AppModel {
         // A TV that goes to sleep in the middle of a game is no good: a controller doesn't count as using it
         UIApplication.shared.isIdleTimerDisabled = true
         Task { await sitting.open() }
+    }
+
+    /// Put the game away, and go to the Apple TV's home screen. Opening ROMSTHO again finds the library.
+    func close() async {
+        await sitting?.leave()
+        // There's no way to ask for this that Apple would let into its store, where this app isn't going. It does what
+        // the remote's TV button does.
+        UIApplication.shared.perform(Selector(("suspend")))
     }
 
     func wentBehind() {

@@ -4,8 +4,9 @@ import SwiftUI
 /// The game, and whatever is said over it.
 struct PlayView: UIViewControllerRepresentable {
     let sitting: Sitting
+    let onClose: () -> Void
 
-    func makeUIViewController(context: Context) -> PlayController { PlayController(sitting) }
+    func makeUIViewController(context: Context) -> PlayController { PlayController(sitting, onClose: onClose) }
     func updateUIViewController(_ controller: PlayController, context: Context) { controller.follow() }
 }
 
@@ -14,12 +15,15 @@ struct PlayView: UIViewControllerRepresentable {
 /// menu to choose from, tvOS does.
 final class PlayController: GCEventViewController {
     private let sitting: Sitting
+    private let onClose: () -> Void
     private var screen: Screen?
     private var words: UIHostingController<PlayWords>?
     private var watching: [NSObjectProtocol] = []
+    private var handingOver: Task<Void, Never>?
 
-    init(_ sitting: Sitting) {
+    init(_ sitting: Sitting, onClose: @escaping () -> Void) {
         self.sitting = sitting
+        self.onClose = onClose
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -29,7 +33,7 @@ final class PlayController: GCEventViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        let words = UIHostingController(rootView: PlayWords(sitting: sitting))
+        let words = UIHostingController(rootView: PlayWords(sitting: sitting, onClose: onClose))
         words.view.backgroundColor = .clear
         addChild(words)
         view.addSubview(words.view)
@@ -70,7 +74,7 @@ final class PlayController: GCEventViewController {
     /// Put the game on the screen once there is one, and hand the controllers to whoever should have them.
     func follow() {
         withObservationTracking {
-            controllerUserInteractionEnabled = sitting.phase != .playing
+            giveControllers(toGame: sitting.phase == .playing)
             if let console = sitting.console, screen !== console.screen {
                 screen = console.screen
                 view.insertSubview(console.screen, at: 0)
@@ -78,6 +82,23 @@ final class PlayController: GCEventViewController {
             }
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
+        }
+    }
+
+    /// tvOS gets them once every button is let go. Start is "back" to tvOS, so letting go of the Start that opened the
+    /// menu would close it again.
+    private func giveControllers(toGame isForGame: Bool) {
+        handingOver?.cancel()
+        if isForGame {
+            controllerUserInteractionEnabled = false
+        } else if !controllerUserInteractionEnabled {
+            handingOver = Task {
+                while sitting.console?.pads.isAnythingHeld == true {
+                    try? await Task.sleep(for: .milliseconds(30))
+                    if Task.isCancelled { return }
+                }
+                controllerUserInteractionEnabled = true
+            }
         }
     }
 
@@ -93,6 +114,7 @@ final class PlayController: GCEventViewController {
 /// Everything but the game's own picture.
 private struct PlayWords: View {
     let sitting: Sitting
+    let onClose: () -> Void
 
     var body: some View {
         ZStack {
@@ -108,7 +130,7 @@ private struct PlayWords: View {
             case .playing:
                 EmptyView()
             case .menu:
-                PauseMenu(sitting: sitting)
+                PauseMenu(sitting: sitting, onClose: onClose)
             case .noController:
                 Message(title: "Switch on a controller", detail: "Pair one in the Apple TV's Settings, under Remotes and Devices. The remote hasn't enough buttons for these games.", button: "Back to the library", action: leave)
                     .background(.black.opacity(0.85))
@@ -126,13 +148,18 @@ private struct PlayWords: View {
                 Message(title: "\(sitting.game.title) didn't start", detail: reason, button: "Back to the library", action: leave)
             }
 
-            if let notice = sitting.notice, sitting.phase == .playing {
-                Text(notice).font(.romstho(30)).padding(.horizontal, 32).padding(.vertical, 18)
-                    .background(.black.opacity(0.8))
-                    .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 60)
-                    .transition(.opacity)
+            if sitting.phase == .playing {
+                VStack(spacing: 16) {
+                    if let notice = sitting.notice { Text(notice).font(.romstho(30)) }
+                    if sitting.isNew { Hint(button: "Hold Start", does: "Menu") }
+                }
+                .padding(.horizontal, 32).padding(.vertical, 18)
+                .background(.black.opacity(0.8))
+                .opacity(sitting.notice != nil || sitting.isNew ? 1 : 0)
+                .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 60)
             }
         }
+        .animation(.easeOut(duration: 0.25), value: sitting.isNew)
         .animation(.easeOut(duration: 0.25), value: sitting.notice)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onExitCommand(perform: back)
@@ -145,51 +172,11 @@ private struct PlayWords: View {
     /// The remote's Back button, and a controller's.
     private var back: (() -> Void)? {
         switch sitting.phase {
-        case .menu: { sitting.closeMenu() }
         case .playing: { sitting.openMenu() }
-        case .leaving: nil
+        // The menu goes back in steps of its own
+        case .menu, .leaving: nil
         default: leave
         }
-    }
-}
-
-private struct PauseMenu: View {
-    let sitting: Sitting
-    @FocusState private var isOnResume: Bool
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 100) {
-            VStack(alignment: .leading, spacing: 24) {
-                Text(sitting.game.title).font(.romstho(72, .serif)).lineLimit(2).minimumScaleFactor(0.6)
-                Text(sitting.trouble ?? "Saved to the cloud").font(.romstho(28)).foregroundStyle(sitting.trouble == nil ? Color.quiet : .yellow)
-                    .padding(.bottom, 24)
-                Button("Resume") { sitting.closeMenu() }.focused($isOnResume)
-                Button("Save and quit") { Task { await sitting.leave() } }
-                Button("Restart from last in-game save") { sitting.restart() }
-            }
-            .frame(width: 760, alignment: .leading)
-            .focusSection()
-
-            VStack(alignment: .leading, spacing: 24) {
-                Text("Save states").font(.romstho(40)).bold()
-                ForEach(Array(SaveKey.slots), id: \.self) { slot in
-                    let saved = sitting.slots[slot]
-                    HStack(spacing: 24) {
-                        VStack(alignment: .leading) {
-                            Text("Slot \(slot)").font(.romstho(32))
-                            Text(saved?.formatted(.relative(presentation: .named)) ?? "Empty").font(.romstho(24)).foregroundStyle(Color.quiet)
-                        }
-                        .frame(width: 260, alignment: .leading)
-                        Button("Save") { Task { await sitting.save(to: slot) } }
-                        Button("Load") { Task { await sitting.load(from: slot) } }.disabled(saved == nil)
-                    }
-                }
-            }
-            .focusSection()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black.opacity(0.85))
-        .onAppear { isOnResume = true }
     }
 }
 

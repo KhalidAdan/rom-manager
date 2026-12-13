@@ -61,6 +61,9 @@ final class ServerTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(100))
         }
 
+        func hold(_ button: Int) { held = [button] }
+        func letGo() { held = [] }
+
         func pressA() async throws {
             held = [Int(RETRO_DEVICE_ID_JOYPAD_A)]
             try await Task.sleep(for: .milliseconds(150))
@@ -102,7 +105,7 @@ final class ServerTests: XCTestCase {
         let signedIn = Server(address: account.address, cookie: cookie)
         let library = try await signedIn.library()
         XCTAssertEqual(library.player.id, account.player)
-        XCTAssertEqual(library.shelves.map(\.title), ["GBA"])
+        XCTAssertEqual(library.shelves.map(\.title), ["GBA", "SNES", "GBC"])
 
         try await signedIn.signOut()
         do {
@@ -153,6 +156,25 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(try other.presses, 1)
         await tv.sitting.leave()
         await other.sitting.leave()
+    }
+
+    func testHoldingStartOpensTheMenuAndLettingGoDoesntCloseIt() async throws {
+        let tv = machine("Bedroom TV")
+        try await tv.play()
+        let screen = PlayController(tv.sitting, onClose: {})
+        screen.loadViewIfNeeded()
+        XCTAssertFalse(screen.controllerUserInteractionEnabled, "while playing, the buttons are the game's")
+
+        tv.hold(Int(RETRO_DEVICE_ID_JOYPAD_START))
+        try await wait(for: 3) { tv.sitting.phase == .menu }
+        try await Task.sleep(for: .milliseconds(300))
+        // To tvOS Start means back, and back closes the menu
+        XCTAssertFalse(screen.controllerUserInteractionEnabled, "tvOS mustn't hear of the Start that opened the menu")
+
+        tv.letGo()
+        try await wait(for: 1) { screen.controllerUserInteractionEnabled }
+        XCTAssertEqual(tv.sitting.phase, .menu)
+        await tv.sitting.leave()
     }
 
     func testSavesToASlotAndLoadsItBack() async throws {

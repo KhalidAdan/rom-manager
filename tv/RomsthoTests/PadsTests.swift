@@ -40,6 +40,40 @@ final class PadsTests: XCTestCase {
         XCTAssertFalse(pads.holds(0, start))
     }
 
+    private func look(_ times: Int) {
+        for _ in 0 ..< times { pads.look() }
+    }
+
+    func testHoldingStartOpensTheMenuOnce() {
+        hold([start], on: first)
+        XCTAssertTrue(pads.holds(0, start), "a press of Start is still the game's")
+        look(Pads.startHeldFor - 2)
+        XCTAssertEqual(menus, 0)
+
+        look(1)
+
+        XCTAssertEqual(menus, 1)
+        XCTAssertFalse(pads.holds(0, start))
+    }
+
+    func testShortPressesOfStartDontAddUp() {
+        for _ in 0 ..< 5 {
+            hold([start], on: first)
+            look(Pads.startHeldFor / 2)
+            hold([], on: first)
+        }
+
+        XCTAssertEqual(menus, 0)
+    }
+
+    func testStartHeldWithAnotherButtonIsTheGames() {
+        hold([start, a], on: first)
+        look(Pads.startHeldFor * 2)
+
+        XCTAssertEqual(menus, 0)
+        XCTAssertTrue(pads.holds(0, start))
+    }
+
     func testTheButtonThatClosedTheMenuDoesntReachTheGame() {
         pads.block()
         hold([a], on: first)
