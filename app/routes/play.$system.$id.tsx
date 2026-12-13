@@ -76,7 +76,7 @@ export default function Play() {
     <Player
       userId={userId}
       game={game}
-      loadRom={() => downloadRom(game.id)}
+      loadRom={(onProgress) => downloadRom(game, onProgress)}
       onExit={exit}
     />
   );

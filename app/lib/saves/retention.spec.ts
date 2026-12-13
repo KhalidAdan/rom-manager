@@ -11,6 +11,7 @@ function history(count: number, every: number) {
     id: index + 1,
     status: "COMMITTED",
     createdAt: new Date(now.getTime() - index * every),
+    size: 1024,
   }));
 }
 
@@ -85,5 +86,19 @@ describe("selectPrunable", () => {
       now,
     });
     expect(pruned).toEqual([4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("keeps two of a PSP's, which are a lot bigger", () => {
+    let revisions = history(5, DAY).map((revision) => ({
+      ...revision,
+      size: 40 * 1024 * 1024,
+    }));
+    let pruned = selectPrunable(revisions, {
+      kind: "STATE",
+      slot: 1,
+      headId: 1,
+      now,
+    });
+    expect(pruned).toEqual([3, 4, 5]);
   });
 });

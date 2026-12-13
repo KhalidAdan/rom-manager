@@ -48,15 +48,26 @@ export interface CloudApi {
 // Browsers cap keepalive bodies at 64KB; leave room for the form around it.
 const KEEPALIVE_BYTES = 60 * 1024;
 const TIMEOUT_MS = 20_000;
+/** What even a poor connection manages. A PSP snapshot can be 20MB. */
+const SLOW_BYTES_PER_MS = 250;
 
+type SendInit = RequestInit & {
+  /** Bytes going either way, when there are enough to need longer. */
+  size?: number;
+};
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-async function send(fetch: Fetch, url: string, init: RequestInit) {
+async function send(
+  fetch: Fetch,
+  url: string,
+  { size = 0, ...init }: SendInit
+) {
   let response: Response;
+  let patience = TIMEOUT_MS + Math.ceil(size / SLOW_BYTES_PER_MS);
   try {
     response = await fetch(url, {
       credentials: "same-origin",
-      signal: init.keepalive ? undefined : AbortSignal.timeout(TIMEOUT_MS),
+      signal: init.keepalive ? undefined : AbortSignal.timeout(patience),
       ...init,
     });
   } catch (error) {
@@ -85,11 +96,11 @@ export function createCloudApi(
   device: Device,
   fetch: Fetch = (url, init) => window.fetch(url, init)
 ): CloudApi {
-  let request = (url: string, init: RequestInit = {}) =>
+  let request = (url: string, init: SendInit = {}) =>
     send(fetch, url, init);
   let identity = { deviceId: device.id, deviceName: device.name };
-  let bytes = async (url: string) =>
-    new Uint8Array(await (await request(url)).arrayBuffer());
+  let bytes = async (url: string, size?: number) =>
+    new Uint8Array(await (await request(url, { size })).arrayBuffer());
 
   return {
     async manifest(gameId) {
@@ -124,6 +135,7 @@ export function createCloudApi(
       let response = await request(`/api/games/${save.gameId}/saves`, {
         method: "POST",
         body,
+        size,
         // lets the upload outlive the page, when it's small enough to
         keepalive: closing && size <= KEEPALIVE_BYTES,
       });
@@ -132,7 +144,7 @@ export function createCloudApi(
 
     async download(revision) {
       let [data, rtc] = await Promise.all([
-        bytes(`/api/saves/${revision.id}`),
+        bytes(`/api/saves/${revision.id}`, revision.size),
         revision.hasRtc ? bytes(`/api/saves/${revision.id}?part=rtc`) : null,
       ]);
       return { data, rtc };

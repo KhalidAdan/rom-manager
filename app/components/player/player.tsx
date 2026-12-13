@@ -3,11 +3,12 @@ import { useGamepadNavigation } from "@/lib/gamepad/use-gamepad-navigation";
 import { getDevice } from "@/lib/device";
 import { focusOnMount } from "@/lib/focus";
 import { bootEmulator } from "@/lib/player/emulator";
+import { checkCanPlay } from "@/lib/player/engine";
 import {
   PlayerController,
   type PlayerState,
 } from "@/lib/player/player-controller";
-import type { PlayableGame } from "@/lib/player/types";
+import type { OnProgress, PlayableGame } from "@/lib/player/types";
 import { createCloudApi } from "@/lib/saves/cloud-api";
 import { createIndexedDbSaveStore } from "@/lib/saves/local-store";
 import { Loader, Menu } from "lucide-react";
@@ -25,7 +26,7 @@ import { SyncBadge } from "./sync-badge";
 type PlayerProps = {
   userId: number;
   game: PlayableGame;
-  loadRom: () => Promise<Blob>;
+  loadRom: (onProgress: OnProgress) => Promise<Blob>;
   /** The game is put away and its save is as safe as it can be. */
   onExit: () => void;
 };
@@ -59,7 +60,10 @@ export function Player(props: PlayerProps) {
       game: latest.current.game,
       store: createIndexedDbSaveStore(),
       cloud: createCloudApi(getDevice()),
-      loadRom: latest.current.loadRom,
+      loadRom: async (onProgress) => {
+        checkCanPlay(latest.current.game);
+        return await latest.current.loadRom(onProgress);
+      },
       boot: async (options) => {
         await isReady;
         return await bootEmulator(frame, options);
@@ -195,7 +199,7 @@ function Curtain({ state, controller, onExit, onRetry }: CurtainProps) {
   switch (state.phase) {
     case "loading":
       return (
-        <CurtainMessage title={state.message} isBusy>
+        <CurtainMessage title={state.message} detail={state.detail} isBusy>
           {state.canSkip && (
             <Button
               variant="secondary"
@@ -264,7 +268,9 @@ function CurtainMessage({
         {isBusy && <Loader className="animate-spin" size={28} aria-hidden />}
         <div role="status" className="grid gap-2">
           <p className="font-serif text-3xl">{title}</p>
-          {detail && <p className="text-white/70">{detail}</p>}
+          {detail && (
+            <p className="tabular-nums text-white/70">{detail}</p>
+          )}
         </div>
         <div className="flex gap-3">{children}</div>
       </div>

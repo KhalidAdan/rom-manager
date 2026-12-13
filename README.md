@@ -3,6 +3,7 @@
 The household's game collection, playable on anything with a browser: PC, laptop,
 Steam Deck, phone. Games run on the device, and saves follow you between them.
 
+- **Game Boy, Game Boy Color, Game Boy Advance, SNES and PSP**
 - **Cloud saves** that are never overwritten, with a history you can go back in
 - **Pick up mid-level** on another device
 - **Take games offline** and have the saves upload when you're back
@@ -37,6 +38,7 @@ Tests run against throwaway databases, never yours: `npm test`. There are two ki
 ## Working with EmulatorJS
 
 EmulatorJS is located in the public/ folder for easy manipulation of the emulator at runtime in dev. You can add any cores you like for RetroArch and experiment with emscripten settings.
+There are two of them: `public/emulatorjs` (4.1.1) for cartridges, and `public/emulatorjs-psp`, a newer one, for the PSP. [Why](docs/how-it-works.md#the-emulator).
 Note: Any changes to EmulatorJS will need to be minified via public/emulatorjs/data/minify/index.js. To update emulator JS, you'll need to fetch a copy from the repo and extract it into public/.
 
 ## ROM Scanning
@@ -48,7 +50,7 @@ If games are missing art or details, `npm run details` shows what it would fill 
 ## Important Notes
 
 Updating a running server. Back up the database first
-([how](docs/household-setup.md#5-back-it-up)); migrations run when it starts.
+([how](docs/household-setup.md#6-back-it-up)); migrations run when it starts.
 
 ```sh
 sudo docker compose up --build -d

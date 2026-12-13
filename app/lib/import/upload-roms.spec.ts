@@ -1,3 +1,4 @@
+import { aPspDisc } from "@/test/a-psp-disc";
 import {
   pickRoms,
   uploadRoms,
@@ -25,12 +26,20 @@ function aServer({ here = [] as string[], refuses = [] as string[] } = {}) {
 
 afterEach(() => void vi.restoreAllMocks());
 
-it("finds the games in a folder of other things", () => {
-  let files = ["Golden Sun.GBA", "readme.txt", "Golden Sun.sav", "Tetris.gb"];
+it("finds the games in a folder of other things", async () => {
+  let files = [
+    ...["Golden Sun.GBA", "readme.txt", "Golden Sun.sav", "Tetris.gb"].map(
+      (name) => aFile(name)
+    ),
+    new File([aPspDisc()], "Lumines.iso"),
+    new File([aPspDisc({ folder: "SYSTEM.CNF" })], "Ico, for a PS2.iso"),
+  ];
 
-  expect(pickRoms(files.map((name) => aFile(name))).map((f) => f.name)).toEqual(
-    ["Golden Sun.GBA", "Tetris.gb"]
-  );
+  expect((await pickRoms(files)).map(({ name }) => name)).toEqual([
+    "Golden Sun.GBA",
+    "Tetris.gb",
+    "Lumines.iso",
+  ]);
 });
 
 it("says how much has gone up, of how much", async () => {

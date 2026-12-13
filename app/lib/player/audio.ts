@@ -30,6 +30,9 @@ export function controlAudio(page: Window, initialVolume: number) {
     webkitAudioContext: ControlledAudioContext,
   });
 
+  // A core may close one and open another; a closed one refuses to be told.
+  let open = () => outputs.filter(({ context }) => context.state !== "closed");
+
   return {
     setVolume(changed: number) {
       volume = changed;
@@ -37,10 +40,10 @@ export function controlAudio(page: Window, initialVolume: number) {
     },
     /** Silence for real while paused, not whatever was left in the buffer. */
     pause() {
-      for (let { context } of outputs) void context.suspend();
+      for (let { context } of open()) void context.suspend();
     },
     resume() {
-      for (let { context } of outputs) void context.resume();
+      for (let { context } of open()) void context.resume();
     },
   };
 }

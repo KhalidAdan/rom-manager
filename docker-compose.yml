@@ -17,11 +17,14 @@ services:
       - TWITCH_CLIENT_ID=${TWITCH_CLIENT_ID:-}
       - TWITCH_SECRET=${TWITCH_SECRET:-}
       - DEPLOY_SECRET=${DEPLOY_SECRET:-}
+      - DISCS_FOLDER=/app/discs
     env_file:
       - .env
     volumes:
       - ./prisma:/app/prisma
       - sqlite-data:/app/prisma/data
+      # PSP games. Set DISCS_FOLDER in .env to keep them on a bigger disk.
+      - ${DISCS_FOLDER:-./prisma/discs}:/app/discs
 
 volumes:
   sqlite-data:

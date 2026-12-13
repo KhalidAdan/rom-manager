@@ -7,8 +7,8 @@ import {
   MAX_PUSH_BYTES,
   MAX_RTC_BYTES,
   MAX_SCREENSHOT_BYTES,
-  MAX_SRAM_BYTES,
-  MAX_STATE_BYTES,
+  maxSramBytes,
+  maxStateBytes,
 } from "@/lib/saves/limits";
 import { SAVE_KINDS } from "@/lib/saves/types";
 import { getSaveManifest, pushRevision } from "@/queries/saves/saves";
@@ -82,7 +82,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
   try {
     let data = await gunzip(
       new Uint8Array(await upload.arrayBuffer()),
-      fields.kind === "SRAM" ? MAX_SRAM_BYTES : MAX_STATE_BYTES
+      fields.kind === "SRAM"
+        ? maxSramBytes(fields.core)
+        : maxStateBytes(fields.core)
     );
     // Catches a truncated or mangled upload before it becomes someone's save
     if (data.byteLength === 0 || (await sha256(data)) !== hash) {

@@ -12,7 +12,7 @@ const PATIENCE_MS = 10_000;
 
 // Sign-in and downloads are conversations with the server. Stay out of them.
 const NEVER = /^\/(api|auth|sign-in|authenticate|deck)(\/|$)/;
-const GAME_FILES = /^\/(emulatorjs\/|icons\/|player\.html$|art-placeholder\.svg$|favicon\.ico$)/;
+const GAME_FILES = /^\/(emulatorjs(-psp)?\/|icons\/|player\.html$|art-placeholder\.svg$|favicon\.ico$)/;
 const PERMANENT = /^\/(assets|fonts)\//;
 
 self.addEventListener("install", (event) => {

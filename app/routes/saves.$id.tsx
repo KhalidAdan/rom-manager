@@ -10,7 +10,8 @@ import { requireVerifiedUser } from "@/lib/auth/auth.server";
 import { ErrorFactory } from "@/lib/errors/factory";
 import { prisma } from "@/lib/prisma.server";
 import { isBlank } from "@/lib/saves/codec";
-import { MAX_SRAM_BYTES } from "@/lib/saves/limits";
+import { unpackStick } from "@/lib/player/memory-stick";
+import { maxSramBytes } from "@/lib/saves/limits";
 import {
   AUTO_STATE_SLOT,
   REVISION_STATUS,
@@ -70,11 +71,12 @@ let SaveAction = z.discriminatedUnion("intent", [
 export async function action({ request, params }: ActionFunctionArgs) {
   let user = await requireVerifiedUser(request);
   let game = await findGame(params.id);
+  let core = findSystem(game.system.title)?.core ?? "unknown";
   let refuse = (error: string, status = 400) =>
     data({ message: null, error }, { status });
 
   // room for the file plus the form around it
-  if (Number(request.headers.get("Content-Length")) > MAX_SRAM_BYTES + 10_000) {
+  if (Number(request.headers.get("Content-Length")) > maxSramBytes(core) + 10_000) {
     return refuse("That file is too big to be a battery save.", 413);
   }
   let parsed = SaveAction.safeParse(
@@ -96,16 +98,19 @@ export async function action({ request, params }: ActionFunctionArgs) {
         return { error: null, message: "Kept. The other one is in the history." };
       case "import": {
         let bytes = new Uint8Array(await input.file.arrayBuffer());
-        if (bytes.byteLength > MAX_SRAM_BYTES) {
+        if (bytes.byteLength > maxSramBytes(core)) {
           return refuse("That file is too big to be a battery save.", 413);
         }
         if (bytes.byteLength === 0 || isBlank(bytes)) {
           return refuse("There is no save in that file.");
         }
+        if (core === "ppsspp" && !isStick(bytes)) {
+          return refuse("That isn't a PSP save downloaded from here.");
+        }
         await importBatterySave({
           userId: user.id,
           gameId: game.id,
-          core: findSystem(game.system.title)?.core ?? "unknown",
+          core,
           data: bytes,
         });
         return { error: null, message: "Imported. Every device loads it next." };
@@ -116,6 +121,14 @@ export async function action({ request, params }: ActionFunctionArgs) {
       return refuse(error.message, error.status);
     }
     throw error;
+  }
+}
+
+function isStick(bytes: Uint8Array<ArrayBuffer>) {
+  try {
+    return unpackStick(bytes).length > 0;
+  } catch {
+    return false;
   }
 }
 
@@ -176,7 +189,7 @@ export default function SaveHistory() {
               </ol>
             </section>
           ))}
-        <ImportSave />
+        <ImportSave isFromStick={findSystem(game.system)?.core === "ppsspp"} />
       </div>
     </main>
   );
@@ -258,15 +271,17 @@ function RevisionButton({ intent, revisionId, children }: RevisionButtonProps) {
   );
 }
 
-function ImportSave() {
+function ImportSave({ isFromStick }: { isFromStick: boolean }) {
   return (
     <section aria-labelledby="import-title" className="grid max-w-xl gap-3">
       <h2 id="import-title" className="text-xl font-semibold">
         Bring in a save
       </h2>
       <p className="text-sm text-muted-foreground">
-        A .srm or .sav file from RetroArch, another emulator or a cartridge
-        reader. The save you have now stays in the history.
+        {isFromStick
+          ? "A .zip of a PSP save downloaded from this page."
+          : "A .srm or .sav file from RetroArch, another emulator or a cartridge reader."}{" "}
+        The save you have now stays in the history.
       </p>
       <Form
         method="POST"
@@ -280,7 +295,7 @@ function ImportSave() {
             id="save-file"
             name="file"
             type="file"
-            accept=".srm,.sav"
+            accept={isFromStick ? ".zip" : ".srm,.sav"}
             required
           />
         </div>

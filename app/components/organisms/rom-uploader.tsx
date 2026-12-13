@@ -48,6 +48,17 @@ export function RomUploader() {
     return () => controller.abort();
   }, []);
 
+  async function look(input: HTMLInputElement) {
+    let files = input.files ?? [];
+    setRoms(null);
+    setResult(null);
+    setProblem(null);
+    let roms = await pickRoms(files);
+    if (input.files !== files) return; // another folder has been chosen since
+    setRoms(roms);
+    setOtherFiles(files.length - roms.length);
+  }
+
   async function upload(files: File[]) {
     let signal = leaving.current?.signal;
     setIsUploading(true);
@@ -108,14 +119,7 @@ export function RomUploader() {
           type="file"
           webkitdirectory=""
           multiple
-          onChange={(event) => {
-            let files = event.target.files ?? [];
-            let roms = pickRoms(files);
-            setRoms(roms);
-            setOtherFiles(files.length - roms.length);
-            setResult(null);
-            setProblem(null);
-          }}
+          onChange={(event) => void look(event.currentTarget)}
         />
         <p className="text-sm text-muted-foreground">
           {SYSTEM_NAMES} games are found wherever they are inside it. Ones
