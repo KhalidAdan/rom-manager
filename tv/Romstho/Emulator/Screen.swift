@@ -1,4 +1,5 @@
 import Accelerate
+import Metal
 import UIKit
 
 /// The game's picture, as large as the TV allows at its own shape, with its
@@ -6,6 +7,10 @@ import UIKit
 final class Screen: UIView {
     private let picture = CALayer()
     private let aspect: Double
+    /// A black dot in the corner, where there's never any game. tvOS doesn't say when it showed an ordinary picture, but
+    /// it does of one that Metal drew, so this one goes off together with each of the game's.
+    private let dot = CAMetalLayer()
+    private let dots = MTLCreateSystemDefaultDevice()?.makeCommandQueue()
 
     init(aspect: Double) {
         self.aspect = aspect
@@ -16,6 +21,12 @@ final class Screen: UIView {
         // Each frame replaces the last at once, with no fade between them
         picture.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
         layer.addSublayer(picture)
+        dot.device = dots?.device
+        dot.isOpaque = true
+        dot.presentsWithTransaction = true
+        dot.drawableSize = CGSize(width: 2, height: 2)
+        dot.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        layer.addSublayer(dot)
     }
 
     @available(*, unavailable)
@@ -30,6 +41,27 @@ final class Screen: UIView {
 
     func show(_ new: Core.Picture) {
         picture.contents = Screen.image(of: new)
+    }
+
+    /// And say when it was on the TV, by the system's clock.
+    func show(_ new: Core.Picture, whenShown: @escaping (CFTimeInterval) -> Void) {
+        show(new)
+        // The simulator has no TV to ask
+        #if !targetEnvironment(simulator)
+        guard let drawable = dot.nextDrawable(), let commands = dots?.makeCommandBuffer() else { return }
+        let black = MTLRenderPassDescriptor()
+        black.colorAttachments[0].texture = drawable.texture
+        black.colorAttachments[0].loadAction = .clear
+        commands.makeRenderCommandEncoder(descriptor: black)?.endEncoding()
+        drawable.addPresentedHandler { dot in
+            let time = dot.presentedTime
+            // Never shown at all is 0
+            if time > 0 { DispatchQueue.main.async { whenShown(time) } }
+        }
+        commands.commit()
+        commands.waitUntilScheduled()
+        drawable.present()
+        #endif
     }
 
     static func image(of picture: Core.Picture) -> CGImage? {
