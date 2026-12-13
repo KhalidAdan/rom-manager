@@ -102,5 +102,9 @@ unnoticed.
   always the right one.
 - **To tvOS, Start means back.** So a menu opened with Start gets the buttons only
   once they've all been let go (`PlayController`), or it would close again.
+- **tvOS can fall one picture behind, and stays there.** Something stumbles, and
+  from then on every press shows a sixtieth of a second later. `Pace` notices and
+  leaves one picture out, which puts it right. Only a real Apple TV does this, and
+  attaching Xcode's profiler shakes it loose, so it's easy to miss.
 - **One emulator runs at a time.** They're written to be one machine with one
   game in it, so opening a second closes the first.

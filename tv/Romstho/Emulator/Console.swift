@@ -12,6 +12,8 @@ final class Console {
     private var clock: CADisplayLink?
     /// Frames of the game's own time still to run, on a TV that isn't near its speed.
     private var owed = 0.0
+    private var lastMoment = LastMoment()
+    private var pace = Pace()
 
     init(_ system: GameSystem, rom: Data, battery: BatterySave?) throws {
         core = try Core(system, rom: rom)
@@ -46,6 +48,8 @@ final class Console {
     func play() {
         guard clock == nil else { return }
         pads.unblock()
+        lastMoment = LastMoment()
+        pace = Pace()
         sound.play()
         let clock = CADisplayLink(target: self, selector: #selector(tick))
         clock.add(to: .main, forMode: .common)
@@ -71,25 +75,40 @@ final class Console {
         if let picture = core.picture { screen.show(picture) }
     }
 
-    /// The TV is about to draw.
+    /// The TV has begun a frame, and wants to know what's in it by the time it begins the next.
     @objc private func tick(_ clock: CADisplayLink) {
+        let due = clock.targetTimestamp, tvFrame = due - clock.timestamp
+        lastMoment.call(before: due) { [weak self] in
+            // The menu may have opened in the meantime
+            guard let self, isPlaying else { return }
+            draw(by: due, tvFrame: tvFrame)
+            // Off to the screen now, not when the main queue next runs empty
+            CATransaction.flush()
+        }
+    }
+
+    private func draw(by due: CFTimeInterval, tvFrame: CFTimeInterval) {
         pads.look()
         // The menu may just have opened
         guard isPlaying else { return }
 
-        let tvFramesPerSecond = 1 / max(clock.targetTimestamp - clock.timestamp, 0.001)
-        let perTVFrame = core.framesPerSecond / tvFramesPerSecond
+        let perTVFrame = core.framesPerSecond * max(tvFrame, 0.001)
         if abs(perTVFrame - 1) < 0.02 {
             // Within a hair of the TV's own speed: one for one, so movement is even. The sound makes up the difference.
             sound.follow(gameSpeed: 1 / perTVFrame)
-            runFrames(1)
+            core.runFrame()
         } else {
             // A TV at 50 or 24 frames a second, say, which needs some left out
             owed = min(owed + perTVFrame, 4)
             let now = Int(owed)
             owed -= Double(now)
             sound.follow(gameSpeed: 1)
-            if now > 0 { runFrames(now) }
+            for _ in 0 ..< now { core.runFrame() }
+        }
+        guard !pace.leavesOneOut(), let picture = core.picture else { return }
+        screen.show(picture) { [weak self] shown in
+            // Ready by then means on the TV one of its frames later
+            self?.pace.shown(late: (shown - due) / tvFrame - 1)
         }
     }
 }
