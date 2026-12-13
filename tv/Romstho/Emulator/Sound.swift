@@ -7,17 +7,22 @@ import os
 /// than one part in a hundred to come out even. Nobody can hear that. A gap,
 /// they can.
 final class Sound {
-    /// How much to keep ready. Less is quicker to hear; too little and it crackles.
-    private static let ready = 0.06
+    /// How much sound the system should ask for at a time. Its usual 21 ms is fine for a film, but late for a jump.
+    private static let bite = 0.005
+    /// How much to have left over just before the game makes more, on top of one bite. Less is quicker to hear; too
+    /// little and it crackles.
+    private static let spare = 0.012
 
     private let engine = AVAudioEngine()
     private let speed = AVAudioUnitVarispeed()
     private let waiting: Waiting
-    private let target: Double
+    private let samplesPerSecond: Double
+    private let samplesPerFrame: Double
 
-    init(samplesPerSecond: Double) {
-        target = samplesPerSecond * Sound.ready
-        waiting = Waiting(room: Int(samplesPerSecond / 2), start: Int(samplesPerSecond * Sound.ready))
+    init(samplesPerSecond: Double, framesPerSecond: Double) {
+        self.samplesPerSecond = samplesPerSecond
+        samplesPerFrame = samplesPerSecond / framesPerSecond
+        waiting = Waiting(room: Int(samplesPerSecond / 2), step: Int(samplesPerSecond * 0.005))
         let format = AVAudioFormat(standardFormatWithSampleRate: samplesPerSecond, channels: 2)!
         let source = AVAudioSourceNode(format: format) { [waiting] _, _, count, buffers in
             waiting.take(Int(count), into: UnsafeMutableAudioBufferListPointer(buffers))
@@ -26,14 +31,24 @@ final class Sound {
         engine.attach(source)
         engine.attach(speed)
         engine.connect(source, to: speed, format: format)
-        engine.connect(speed, to: engine.mainMixerNode, format: format)
+        // At the TV's own rate from here on. Left to the mixer, so few at a time, an Apple TV uses up a GBA's sound 0.4%
+        // faster than it plays it, and there's never enough in hand.
+        let tv = AVAudioFormat(standardFormatWithSampleRate: engine.outputNode.outputFormat(forBus: 0).sampleRate, channels: 2)
+        engine.connect(speed, to: engine.mainMixerNode, format: tv ?? format)
     }
 
     /// Without sound the game still plays, so a problem here is only written down.
     func play() {
+        let system = AVAudioSession.sharedInstance()
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback)
-            try AVAudioSession.sharedInstance().setActive(true)
+            try system.setCategory(.playback)
+            try system.setActive(true)
+            // Asked any sooner, the Apple TV only sometimes listens. And asking isn't getting: wireless headphones, say,
+            // may go on taking more at a time.
+            try? system.setPreferredIOBufferDuration(Sound.bite)
+            let left = samplesPerSecond * (system.ioBufferDuration + Sound.spare)
+            // Begin just after the game has made some, so that's what is left when it makes the next
+            waiting.empty(until: Int(left + samplesPerFrame))
             try engine.start()
         } catch {
             Logger(subsystem: "app.romstho.tv", category: "sound").error("No sound: \(error)")
@@ -42,45 +57,54 @@ final class Sound {
 
     func pause() {
         engine.pause()
-        waiting.empty()
     }
 
     func add(_ samples: UnsafeBufferPointer<Int16>) {
         waiting.add(samples)
     }
 
-    /// Once a frame: how much faster than its own time the game is running, so its sound can keep up with it.
+    /// Once a frame, before the game makes more: how much faster than its own time the game is running, so its sound can
+    /// keep up with it.
     func follow(gameSpeed: Double) {
-        let off = (Double(waiting.count) - target) / target
+        let (count, start) = waiting.level
+        let target = Double(start) - samplesPerFrame
+        let off = (Double(count) - target) / target
         speed.rate = Float(gameSpeed * (1 + 0.005 * min(1, max(-1, off))))
     }
 
     /// Sound made but not heard yet: put in by the game, taken out by the sound system on a thread of its own.
-    private final class Waiting {
+    final class Waiting {
         private struct Queue {
             var left: [Float]
             var right: [Float]
             var first = 0
             var count = 0
-            /// After running out, wait for a little to gather rather than play it in bits.
+            /// After running out, wait for this much to gather rather than play it in bits.
+            var start = 0
+            /// What running out has taught: this much more is needed here.
+            var more = 0
             var isGathering = true
         }
 
         private let lock: OSAllocatedUnfairLock<Queue>
         private let room: Int
-        private let start: Int
+        private let step: Int
 
-        init(room: Int, start: Int) {
+        /// Room for this many samples. Each time they run out, a step more is kept from then on.
+        init(room: Int, step: Int) {
             self.room = room
-            self.start = start
+            self.step = step
             lock = OSAllocatedUnfairLock(initialState: Queue(left: Array(repeating: 0, count: room), right: Array(repeating: 0, count: room)))
         }
 
-        var count: Int { lock.withLock { $0.count } }
+        /// How many samples are here, and how many it takes to begin.
+        var level: (count: Int, start: Int) { lock.withLock { ($0.count, $0.start + $0.more) } }
 
-        func empty() {
+        /// Forget what's here, and keep quiet until this much has come.
+        func empty(until start: Int) {
             lock.withLock {
                 $0.count = 0
+                $0.start = start
                 $0.isGathering = true
             }
         }
@@ -106,8 +130,11 @@ final class Sound {
                   let left = buffers[0].mData?.assumingMemoryBound(to: Float.self),
                   let right = buffers[1].mData?.assumingMemoryBound(to: Float.self) else { return }
             lock.withLockUnchecked { queue in
-                if queue.count >= start { queue.isGathering = false }
-                if queue.count < wanted { queue.isGathering = true }
+                if queue.count >= queue.start + queue.more { queue.isGathering = false }
+                if queue.count < wanted {
+                    if !queue.isGathering { queue.more = min(queue.more + step, room / 8) }
+                    queue.isGathering = true
+                }
                 let given = queue.isGathering ? 0 : wanted
                 for i in 0 ..< given {
                     let next = (queue.first + i) % room

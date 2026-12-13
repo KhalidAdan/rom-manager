@@ -19,7 +19,7 @@ final class Console {
         core = try Core(system, rom: rom)
         core.battery = battery
         screen = Screen(aspect: core.aspect)
-        sound = Sound(samplesPerSecond: core.samplesPerSecond)
+        sound = Sound(samplesPerSecond: core.samplesPerSecond, framesPerSecond: core.framesPerSecond)
         core.heard = { [sound] in sound.add($0) }
         core.holds = { [pads] player, button in MainActor.assumeIsolated { pads.holds(player, button) } }
         // A game sets itself up in its first frames, and some cores won't take a snapshot before then.
