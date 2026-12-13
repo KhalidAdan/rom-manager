@@ -38,6 +38,8 @@ final class Sitting: Identifiable {
     private(set) var phase = Phase.loading("Finding your save")
     /// Something to say for a moment, over the game.
     private(set) var notice: String?
+    /// The game has only just started, so it's time to say how to open the menu.
+    private(set) var isNew = false
     private(set) var console: Console?
     /// When each slot was last saved to.
     private(set) var slots: [Int: Date] = [:]
@@ -105,6 +107,11 @@ final class Sitting: Identifiable {
         if let moment = plan.resume { resumed = console.resume(moment.data) }
         console.pads.onMenu = { [weak self] in self?.openMenu() }
         welcomeBack(plan, resumed: resumed)
+        isNew = true
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            isNew = false
+        }
         startTimers()
         playIfPossible()
     }

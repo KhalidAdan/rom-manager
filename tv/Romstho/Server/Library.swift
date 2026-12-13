@@ -11,7 +11,7 @@ struct Library: Decodable {
     let shelves: [Shelf]
 }
 
-struct Shelf: Decodable, Identifiable {
+struct Shelf: Decodable, Identifiable, Equatable {
     let title: String
     let games: [Game]
 

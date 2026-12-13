@@ -1,5 +1,5 @@
-import { prisma } from "@/lib/prisma.server";
 import { signIn } from "@/lib/auth/session.server";
+import { prisma } from "@/lib/prisma.server";
 import { aUser } from "@/test/factories";
 import { readFileSync } from "node:fs";
 
@@ -8,30 +8,57 @@ import { readFileSync } from "node:fs";
 // are on its last line.
 const PLAYERS = 12;
 
+// As many games as a real household's, because getting about long shelves is
+// where the TV app once went wrong. The last player has been playing some.
+const SHELVES = [
+  { title: "GBA", extension: ".gba", games: 50 },
+  { title: "SNES", extension: ".sfc", games: 12 },
+  { title: "GBC", extension: ".gb", games: 11 },
+];
+const RECENT = 12;
+
+async function stock({ title, extension, games }: (typeof SHELVES)[number]) {
+  let cartridge = `./RomsthoTests/Cartridge/cartridge${extension}`;
+  let file = new Uint8Array(readFileSync(new URL(cartridge, import.meta.url)));
+  let system = await prisma.system.create({ data: { title, extension } });
+  let ids = [];
+  for (let number = 1; number <= games; number += 1) {
+    let name = `Test Cartridge ${String(number).padStart(2, "0")}`;
+    let game = await prisma.game.create({
+      data: {
+        title: name,
+        fileName: `${name}${extension}`,
+        releaseDate: 0,
+        file,
+        system: { connect: { id: system.id } },
+      },
+    });
+    ids.push(game.id);
+  }
+  return ids;
+}
+
 await prisma.settings.create({ data: { onboardingComplete: new Date() } });
-let system = await prisma.system.create({
-  data: { title: "GBA", extension: ".gba" },
-});
-let file = new Uint8Array(
-  readFileSync(
-    new URL("./RomsthoTests/Cartridge/cartridge.gba", import.meta.url),
-  ),
-);
+let [gba, snes, gbc] = [
+  await stock(SHELVES[0]),
+  await stock(SHELVES[1]),
+  await stock(SHELVES[2]),
+];
 
 let seats = [];
-for (let number = 1; number <= PLAYERS; number += 1) {
+for (let game of gba.slice(0, PLAYERS)) {
   let { id: player } = await aUser();
-  let { id: game } = await prisma.game.create({
-    data: {
-      title: `Test Cartridge ${number}`,
-      fileName: `Test Cartridge ${number}.gba`,
-      releaseDate: 0,
-      file,
-      system: { connect: { id: system.id } },
-    },
-  });
   let cookie = await signIn(new Request("http://localhost"), player);
   seats.push({ player, game, cookie: cookie.split(";")[0] });
 }
+
+await prisma.gameStats.createMany({
+  data: [...snes, ...gbc].slice(0, RECENT).map((gameId, hoursAgo) => ({
+    userId: seats[PLAYERS - 1].player,
+    gameId,
+    totalPlayTime: 600,
+    lastPlayedAt: new Date(Date.now() - hoursAgo * 3_600_000),
+  })),
+});
 console.log(JSON.stringify(seats));
 process.exit(0);

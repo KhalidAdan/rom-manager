@@ -9,8 +9,10 @@ import GameController
 /// controllers were switched on.
 @MainActor
 final class Pads {
-    /// Select and Start together, or the remote's Back.
+    /// Start held on its own for a moment, or Select and Start together as in the browser.
     var onMenu: () -> Void = {}
+    /// How many looks Start has to be held for: three quarters of a second.
+    static let startHeldFor = 45
 
     /// What's held on each controller right now. Tests hold buttons of their own here.
     var controllers: () -> [(ObjectIdentifier, Set<Int>)] = Pads.connected
@@ -20,9 +22,12 @@ final class Pads {
     private var held: [Set<Int>] = []
     private var isBlocked = false
     private var isWaitingForRelease = false
+    private var startHeld = 0
 
     /// Whether there's anything here to play a game with. The remote has too few buttons.
     var canPlay: Bool { !controllers().isEmpty }
+
+    var isAnythingHeld: Bool { controllers().contains { !$0.1.isEmpty } }
 
     func holds(_ player: Int, _ button: Int) -> Bool {
         held.indices.contains(player) && held[player].contains(button)
@@ -31,19 +36,22 @@ final class Pads {
     /// Look at every controller, once a frame.
     func look() {
         let down = controllers()
-        let isAnythingHeld = down.contains { !$0.1.isEmpty }
         if isBlocked || isWaitingForRelease {
             held = []
-            if !isAnythingHeld { isWaitingForRelease = false }
+            startHeld = 0
+            if !down.contains(where: { !$0.1.isEmpty }) { isWaitingForRelease = false }
             return
         }
 
         for (pad, buttons) in down where !buttons.isEmpty && !players.contains(pad) { players.append(pad) }
         held = players.map { player in down.first { $0.0 == player }?.1 ?? [] }
 
-        let menu: Set = [Int(RETRO_DEVICE_ID_JOYPAD_SELECT), Int(RETRO_DEVICE_ID_JOYPAD_START)]
-        if held.contains(where: { $0.isSuperset(of: menu) }) {
+        let start = Int(RETRO_DEVICE_ID_JOYPAD_START), both: Set = [start, Int(RETRO_DEVICE_ID_JOYPAD_SELECT)]
+        // On its own, because games have uses for Start with other buttons
+        startHeld = held.contains([start]) ? startHeld + 1 : 0
+        if startHeld >= Pads.startHeldFor || held.contains(where: { $0.isSuperset(of: both) }) {
             held = []
+            startHeld = 0
             onMenu()
         }
     }
