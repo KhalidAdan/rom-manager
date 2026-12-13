@@ -1,7 +1,7 @@
 import { remember } from "@epic-web/remember";
 import { cache } from "./cache/cache.server";
 import { withRetry } from "./errors/helpers";
-import type { Rom } from "./fs.server";
+import { prettifyROMTitles, type Rom } from "./fs.server";
 import {
   fetchGameMetadata,
   getIGDBAccessToken,
@@ -65,6 +65,34 @@ export async function queueRom(rom: Rom) {
       status: "PENDING",
     },
   });
+  startSoonUnasked();
+}
+
+/** The same for a game on disc, whose file is in the discs folder already. */
+export async function queueDisc({
+  fileName,
+  disc,
+  system,
+}: {
+  fileName: string;
+  disc: string;
+  system: Rom["system"];
+}) {
+  await prisma.metadataJob.create({
+    data: {
+      title: prettifyROMTitles(fileName),
+      fileName,
+      file: new Uint8Array(),
+      disc,
+      systemTitle: system.title,
+      systemExtension: system.extension,
+      status: "PENDING",
+    },
+  });
+  startSoonUnasked();
+}
+
+function startSoonUnasked() {
   clearTimeout(current.unaskedStart);
   current.unaskedStart = setTimeout(startUnasked, UNASKED_START_MS);
   current.unaskedStart.unref();
@@ -182,6 +210,7 @@ async function run() {
         title: true,
         fileName: true,
         file: true,
+        disc: true,
         systemTitle: true,
         systemExtension: true,
       });
@@ -217,6 +246,7 @@ type WaitingRom = {
   title: string;
   fileName: string;
   file: Uint8Array<ArrayBuffer>;
+  disc: string | null;
   systemTitle: string;
   systemExtension: string;
 };
@@ -236,7 +266,8 @@ async function addGame(job: WaitingRom, accessToken: string) {
           ...detailsFrom(metadata),
           title: metadata.title ?? job.title,
           fileName: job.fileName,
-          file: job.file,
+          file: job.disc ? null : job.file,
+          disc: job.disc,
           system: {
             connectOrCreate: {
               where: { title: job.systemTitle },

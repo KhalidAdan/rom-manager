@@ -13,6 +13,12 @@ export type PlayableGame = {
 
 export type BatterySave = { data: Bytes; rtc: Bytes | null };
 
+/** How much of a game has arrived, for the ones that take a while. */
+export type OnProgress = (bytes: number, total: number) => void;
+
+/** This browser is missing something the game needs. Trying again won't help. */
+export class CantPlayHereError extends Error {}
+
 /** A running game. Everything the rest of the app may know about emulation. */
 export interface Emulator {
   readSave(): BatterySave | null;

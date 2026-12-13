@@ -46,6 +46,9 @@ api/_build
 # Prisma (if you're using it)
 prisma/*.db
 
+# Games on disc, a gigabyte or so each
+prisma/discs
+
 # Other unnecessary files
 *.md
 LICENSE

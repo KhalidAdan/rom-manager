@@ -97,14 +97,35 @@ time the app is open and can reach the server.
 Installed on two devices and played on both while apart? You're asked which
 save to carry on from. The other one stays in **Cloud saves**.
 
-## 5. Back it up
+## 5. PSP games
 
-Everything, games and saves, is in one SQLite file. Copy it with SQLite's own
+They play in Chrome and Edge. Add them like any others, as `.iso` or `.cso`
+files. They're a gigabyte or so each, and go in `prisma/discs` unless `.env` says
+otherwise:
+
+```sh
+DISCS_FOLDER="/mnt/big-disk/romstho-discs"
+```
+
+Then `docker compose up -d`. The first time a device plays one it downloads all
+of it. After that the game starts from the device's own copy.
+
+Open the menu or quit before closing the tab. Closing it in the middle of a PSP
+game can cost up to a minute of play, since the last snapshot. Saving in the game
+itself is always kept.
+
+## 6. Back it up
+
+Everything except PSP games is in one SQLite file. Copy it with SQLite's own
 backup command, which is safe while the server runs:
 
 ```sh
 sqlite3 prisma/dev.db ".backup '/somewhere/else/romstho.db'"
 ```
+
+PSP games are the files in `DISCS_FOLDER`. Their saves are in the database with
+all the others, so if you still have the games elsewhere, that folder can go
+without.
 
 Never clean up with `docker system prune --volumes`: if the database is in a
 volume, that deletes it.

@@ -3,12 +3,14 @@ import { sameBytes } from "../saves/codec";
 import type { LocalSave, LocalSaveStore } from "../saves/local-store";
 import { SaveSync, type SaveConflict, type StartPlan } from "../saves/save-sync";
 import { AUTO_STATE_SLOT, saveLineOf } from "../saves/types";
-import type {
-  BatterySave,
-  BootOptions,
-  Bytes,
-  Emulator,
-  PlayableGame,
+import {
+  CantPlayHereError,
+  type BatterySave,
+  type BootOptions,
+  type Bytes,
+  type Emulator,
+  type OnProgress,
+  type PlayableGame,
 } from "./types";
 
 const SAMPLE_MS = 2_000;
@@ -16,6 +18,7 @@ const SNAPSHOT_MS = 60_000;
 const HEARTBEAT_MS = 10_000;
 /** In-game saves upload right away, but a game that saves nonstop can wait. */
 const UPLOAD_GAP_MS = 20_000;
+const LOADING_THE_GAME = "Loading the game";
 /** Samples a save may keep changing for before we stop waiting for it to rest. */
 const RESTLESS_SAMPLES = 15;
 /** How long another device gets to notice it lost the game and hand it over. */
@@ -25,7 +28,7 @@ const SETTLE_MS = 400;
 const SETTLE_TRIES = 8;
 
 export type PlayerState =
-  | { phase: "loading"; message: string; canSkip?: boolean }
+  | { phase: "loading"; message: string; detail?: string; canSkip?: boolean }
   | { phase: "conflict"; conflict: SaveConflict }
   | { phase: "playing" }
   | { phase: "menu" }
@@ -41,7 +44,7 @@ type Deps = {
   game: PlayableGame;
   store: LocalSaveStore;
   cloud: CloudApi;
-  loadRom: () => Promise<Blob>;
+  loadRom: (onProgress: OnProgress) => Promise<Blob>;
   boot: (options: BootOptions) => Promise<Emulator>;
 };
 
@@ -114,7 +117,9 @@ export class PlayerController {
       let takenOverFrom = await this.takeGame();
       if (this.isClosed) return;
       // The big download, so it runs while the saves are sorted out.
-      let romLoading = this.deps.loadRom();
+      let romLoading = this.deps.loadRom((bytes, total) =>
+        this.showProgress(bytes, total)
+      );
       romLoading.catch(() => {}); // reported below, if we get that far
 
       if (takenOverFrom) await this.waitForHandover(takenOverFrom);
@@ -123,9 +128,10 @@ export class PlayerController {
       let plan = await this.chooseSave();
       if (this.isClosed) return;
 
-      this.set({ phase: "loading", message: "Loading the game" });
+      this.set({ phase: "loading", message: LOADING_THE_GAME });
       let rom = await romLoading;
       if (this.isClosed) return;
+      this.set({ phase: "loading", message: LOADING_THE_GAME });
 
       let emulator = await this.deps.boot({
         game: this.deps.game,
@@ -148,6 +154,15 @@ export class PlayerController {
       console.error("[player] couldn't start:", error);
       this.set({ phase: "failed", message: explain(error) });
     }
+  }
+
+  /** Only a disc takes long enough to wonder about. */
+  private showProgress(bytes: number, total: number) {
+    let { state } = this;
+    if (state.phase !== "loading" || state.message !== LOADING_THE_GAME) return;
+    let megabytes = (count: number) => Math.round(count / 1e6);
+    let detail = `${megabytes(bytes)} of ${megabytes(total)} MB`;
+    if (state.detail !== detail) this.set({ ...state, detail });
   }
 
   /** Tell the server we're playing. Returns the device we took it from. */
@@ -477,6 +492,7 @@ let delay = (ms: number) =>
 let isPageHidden = () => typeof document !== "undefined" && document.hidden;
 
 function explain(error: unknown) {
+  if (error instanceof CantPlayHereError) return error.message;
   if (error instanceof OfflineError) {
     return "This game isn't on this device, and the server can't be reached.";
   }

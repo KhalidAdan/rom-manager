@@ -273,7 +273,7 @@ async function prune(
 ) {
   let revisions = await tx.saveRevision.findMany({
     where: { saveId: save.id },
-    select: { id: true, status: true, createdAt: true },
+    select: { id: true, status: true, createdAt: true, size: true },
   });
   let ids = selectPrunable(revisions, { ...save, now: new Date() });
   if (ids.length > 0) {

@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import { existsSync } from "node:fs";
 import path from "path";
-import { SUPPORTED_SYSTEMS_WITH_EXTENSIONS } from "./const";
+import { systemOfFile } from "./systems";
 
 export function bufferToStringIfExists(
   file: Uint8Array | null
@@ -25,7 +25,7 @@ export async function getFilesRecursively(dir: string): Promise<string[]> {
   return files.flat();
 }
 
-function prettifyROMTitles(filePath: string): string {
+export function prettifyROMTitles(filePath: string): string {
   let fileName = path.basename(filePath, path.extname(filePath));
   if (!fileName) {
     throw new Error("Invalid file path");
@@ -48,17 +48,15 @@ export type Rom = {
   system: { title: string; extension: string };
 };
 
-/** Null for a file that isn't a ROM of a system we play. */
+/** Null for a file that isn't a cartridge of a system we play. Discs arrive at /api/discs. */
 export async function readRom(file: File): Promise<Rom | null> {
   let extension = path.extname(file.name).toLowerCase();
-  let system = SUPPORTED_SYSTEMS_WITH_EXTENSIONS.find(
-    (system) => system.extension === extension
-  );
-  if (!system) return null;
+  let system = systemOfFile(file.name);
+  if (!system || system.isOnDisc) return null;
   return {
     title: prettifyROMTitles(file.name),
     fileName: path.basename(file.name),
     file: new Uint8Array(await file.arrayBuffer()),
-    system,
+    system: { title: system.title, extension },
   };
 }

@@ -1,7 +1,7 @@
 import { requireApiUser } from "@/lib/auth/auth.server";
 import { ErrorFactory } from "@/lib/errors/factory";
 import { gunzip } from "@/lib/saves/codec";
-import { MAX_STATE_BYTES } from "@/lib/saves/limits";
+import { maxStateBytes } from "@/lib/saves/limits";
 import {
   dismissConflict,
   getRevision,
@@ -56,13 +56,15 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
     }
 
     if (searchParams.has("download")) {
-      let extension = revision.save.kind === "SRAM" ? "srm" : "state";
+      // a PSP's is a folder of files, see memory-stick.ts
+      let battery = revision.core === "ppsspp" ? "zip" : "srm";
+      let extension = revision.save.kind === "SRAM" ? battery : "state";
       headers.set(
         "Content-Disposition",
         attachment(`${baseName}.${extension}`)
       );
     }
-    let data = await gunzip(revision.data, MAX_STATE_BYTES);
+    let data = await gunzip(revision.data, maxStateBytes(revision.core));
     return new Response(data, { headers });
   } catch (error) {
     return toResponse(error);

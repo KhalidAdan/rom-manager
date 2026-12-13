@@ -4,11 +4,15 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 
-type Prunable = { id: number; status: string; createdAt: Date };
+type Prunable = { id: number; status: string; createdAt: Date; size: number };
+
+/** A PSP snapshot is 40MB before zipping, where the others are under 1MB. */
+const BIG_STATE_BYTES = 8 * 1024 * 1024;
 
 /** How many of the newest revisions survive no matter how old they get. */
-function alwaysKeep(kind: SaveKind, slot: number) {
+function alwaysKeep(kind: SaveKind, slot: number, size: number) {
   if (kind === "SRAM") return 10;
+  if (size > BIG_STATE_BYTES) return 2;
   return slot === AUTO_STATE_SLOT ? 3 : 5;
 }
 
@@ -50,7 +54,7 @@ export function selectPrunable(
       let keep =
         revision.id === headId ||
         revision.status === REVISION_STATUS.CONFLICT ||
-        index < alwaysKeep(kind, slot) ||
+        index < alwaysKeep(kind, slot, revision.size) ||
         (kind === "SRAM" && isFirstInBucket);
       return !keep;
     })

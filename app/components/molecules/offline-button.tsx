@@ -48,7 +48,7 @@ export function OfflineButton({
         cloud: createCloudApi(getDevice()),
         store: createIndexedDbSaveStore(),
         shelf: createOfflineShelf(),
-        loadRom: () => downloadRom(game.id),
+        loadRom: () => downloadRom(game),
         loadCover: async () => {
           if (!coverArt) return null;
           let response = await fetch(coverArt);

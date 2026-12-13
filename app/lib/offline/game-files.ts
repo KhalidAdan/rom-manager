@@ -1,20 +1,12 @@
+import { engineFor } from "../player/engine";
+
 // Same name as in public/sw.js, which serves these when the server can't.
 const FILES_CACHE = "romstho-files";
-const EMULATOR = "/emulatorjs/data";
 
 /** Everything the player fetches to run this core, besides the app itself. */
 export function emulatorFiles(core: string) {
-  return [
-    "/player.html",
-    `${EMULATOR}/loader.js`,
-    `${EMULATOR}/emulator.min.js`,
-    `${EMULATOR}/emulator.min.css`,
-    `${EMULATOR}/compression/extract7z.js`,
-    `${EMULATOR}/cores/reports/${core}.json`,
-    // It picks one by what the graphics driver supports, so have both.
-    `${EMULATOR}/cores/${core}-wasm.data`,
-    `${EMULATOR}/cores/${core}-legacy-wasm.data`,
-  ];
+  let { path, files } = engineFor(core);
+  return ["/player.html", ...files(core).map((file) => `${path}/${file}`)];
 }
 
 export async function keepEmulatorFiles(core: string) {

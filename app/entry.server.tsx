@@ -12,6 +12,7 @@ import { ServerRouter } from "react-router";
 import { isbot } from "isbot";
 import { renderToPipeableStream } from "react-dom/server";
 import { startUnasked } from "@/lib/jobs";
+import { ISOLATION_HEADERS } from "@/lib/player/isolation";
 
 const ABORT_DELAY = 5_000;
 
@@ -28,6 +29,9 @@ export default function handleRequest(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   loadContext: unknown
 ) {
+  for (let [name, value] of Object.entries(ISOLATION_HEADERS)) {
+    responseHeaders.set(name, value);
+  }
   return isbot(request.headers.get("user-agent") || "")
     ? handleBotRequest(
         request,

@@ -1,3 +1,4 @@
+import { throwAwayDisc } from "@/lib/discs.server";
 import { ErrorCode } from "@/lib/errors/codes";
 import { ErrorFactory } from "@/lib/errors/factory";
 import { prisma } from "@/lib/prisma.server";
@@ -10,7 +11,7 @@ export async function deleteGame(
   id: number,
   { alsoDeleteSaves = false }: { alsoDeleteSaves?: boolean } = {}
 ) {
-  return await prisma.$transaction(async (tx) => {
+  let game = await prisma.$transaction(async (tx) => {
     if (alsoDeleteSaves) {
       await tx.save.deleteMany({ where: { gameId: id } });
     }
@@ -29,4 +30,7 @@ export async function deleteGame(
 
     return await tx.game.delete({ where: { id } });
   });
+  // Last, so a deletion that was refused still has its disc
+  if (game.disc) await throwAwayDisc(game.disc);
+  return game;
 }
