@@ -29,6 +29,9 @@ done
 cd "$here"
 xcodegen generate > /dev/null
 tv=$(xcrun simctl list devices available | grep -m1 'Apple TV' | grep -oE '[0-9A-F-]{36}')
+# Saves from the last time would still be there
+xcrun simctl bootstatus "$tv" -b > /dev/null
+xcrun simctl uninstall "$tv" app.romstho.tv
 # xcodebuild hands what starts with TEST_RUNNER_ on to the tests, without it
 TEST_RUNNER_ROMSTHO_SERVER="http://localhost:$port" TEST_RUNNER_ROMSTHO_SEATS="$seats" \
   xcodebuild test -project Romstho.xcodeproj -scheme Romstho -destination "id=$tv" -collect-test-diagnostics never "$@"
