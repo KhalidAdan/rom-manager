@@ -15,13 +15,14 @@ final class Console {
     private var lastMoment = LastMoment()
     private var pace = Pace()
 
-    init(_ system: GameSystem, rom: Data, battery: BatterySave?) throws {
-        core = try Core(system, rom: rom)
-        core.battery = battery
+    init(_ system: GameSystem, rom: Rom, battery: BatterySave?) throws {
+        core = try Core(system, rom: rom, battery: battery)
         screen = Screen(aspect: core.aspect)
         sound = Sound(samplesPerSecond: core.samplesPerSecond, framesPerSecond: core.framesPerSecond)
         core.heard = { [sound] in sound.add($0) }
         core.holds = { [pads] player, button in MainActor.assumeIsolated { pads.holds(player, button) } }
+        core.leans = { [pads] player in MainActor.assumeIsolated { pads.leans(player) } }
+        pads.hasStick = system.hasStick
         // A game sets itself up in its first frames, and some cores won't take a snapshot before then.
         runFrames(1)
     }

@@ -54,7 +54,7 @@ final class ServerTests: XCTestCase {
         func play() async throws {
             await sitting.open()
             let console = try XCTUnwrap(sitting.console, "\(sitting.phase)")
-            console.pads.controllers = { [self] in [(ObjectIdentifier(self), held)] }
+            console.pads.controllers = { [self] in [(ObjectIdentifier(self), .init(buttons: held))] }
             sitting.controllersChanged()
             XCTAssertEqual(sitting.phase, .playing)
             // A button held since before the game began is taken to be the one that started it

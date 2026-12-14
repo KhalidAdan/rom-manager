@@ -5,9 +5,9 @@ import XCTest
 /// made by the browser's player (EmulatorJS 4.1.1), with three presses of A.
 final class StateFileTests: XCTestCase {
     func testCarriesOnFromTheBrowsersSnapshot() throws {
-        let core = try Core(.gba, rom: Cartridge.rom(for: .gba))
+        let save = try BatterySave(data: Cartridge.file("from-browser.srm"), clock: nil)
+        let core = try Core(.gba, rom: Cartridge.rom(for: .gba), battery: save)
         defer { core.close() }
-        core.battery = try BatterySave(data: Cartridge.file("from-browser.srm"), clock: nil)
 
         XCTAssertTrue(try core.resume(XCTUnwrap(StateFile.unwrap(Cartridge.file("from-browser.state")))))
 

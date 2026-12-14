@@ -3,7 +3,8 @@ import Metal
 import UIKit
 
 /// The game's picture, as large as the TV allows at its own shape, with its
-/// pixels left square-edged.
+/// pixels left square-edged. Only one drawn by the graphics chip is smoothed:
+/// it has too many for anyone to have placed them by hand.
 final class Screen: UIView {
     private let picture = CALayer()
     private let aspect: Double
@@ -40,7 +41,13 @@ final class Screen: UIView {
     }
 
     func show(_ new: Core.Picture) {
-        picture.contents = Screen.image(of: new)
+        switch new.paint {
+        case .pixels:
+            picture.contents = Screen.image(of: new)
+        case .surface(let surface):
+            picture.magnificationFilter = .linear
+            picture.contents = surface
+        }
     }
 
     /// And say when it was on the TV, by the system's clock.
@@ -65,18 +72,27 @@ final class Screen: UIView {
     }
 
     static func image(of picture: Core.Picture) -> CGImage? {
-        let width = picture.width, height = picture.height
+        switch picture.paint {
+        case .pixels(let pixels, let bytesPerRow, let colours):
+            return pixels.withUnsafeBytes { image(of: $0.baseAddress, colours, width: picture.width, height: picture.height, bytesPerRow: bytesPerRow) }
+        case .surface(let surface):
+            // Waits for the graphics chip to be done with it
+            IOSurfaceLock(surface, .readOnly, nil)
+            defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+            return image(of: IOSurfaceGetBaseAddress(surface), .rgb888, width: picture.width, height: picture.height, bytesPerRow: IOSurfaceGetBytesPerRow(surface))
+        }
+    }
+
+    private static func image(of pixels: UnsafeRawPointer?, _ colours: Core.Picture.Colours, width: Int, height: Int, bytesPerRow: Int) -> CGImage? {
         // Cores draw in whichever way suits them. Everything becomes the one kind of pixel Apple's own drawing likes.
         var made = Data(count: width * height * 4)
-        let worked = picture.pixels.withUnsafeBytes { from in
-            made.withUnsafeMutableBytes { to in
-                var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: from.baseAddress), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: picture.bytesPerRow)
-                var target = vImage_Buffer(data: to.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
-                return switch picture.colours {
-                case .rgb565: vImageConvert_RGB565toBGRA8888(255, &source, &target, 0)
-                case .rgb555: vImageConvert_ARGB1555toARGB8888(&source, &target, 0) == kvImageNoError ? vImagePermuteChannels_ARGB8888(&target, &target, [3, 2, 1, 0], 0) : kvImageInternalError
-                case .rgb888: vImageCopyBuffer(&source, &target, 4, 0)
-                }
+        let worked = made.withUnsafeMutableBytes { to in
+            var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: pixels), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: bytesPerRow)
+            var target = vImage_Buffer(data: to.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
+            return switch colours {
+            case .rgb565: vImageConvert_RGB565toBGRA8888(255, &source, &target, 0)
+            case .rgb555: vImageConvert_ARGB1555toARGB8888(&source, &target, 0) == kvImageNoError ? vImagePermuteChannels_ARGB8888(&target, &target, [3, 2, 1, 0], 0) : kvImageInternalError
+            case .rgb888: vImageCopyBuffer(&source, &target, 4, 0)
             }
         }
         guard worked == kvImageNoError, let provider = CGDataProvider(data: made as CFData) else { return nil }

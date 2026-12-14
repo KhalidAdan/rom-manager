@@ -1,7 +1,8 @@
 import Foundation
+import IOSurface
 
-/// One emulator core with one game in it: mGBA, Gambatte or Snes9x, the same
-/// three the browser plays with, at the same versions (tv/build-cores.sh).
+/// One emulator core with one game in it: mGBA, Gambatte, Snes9x or PPSSPP, the
+/// same ones the browser plays with, at the same versions (tv/build-cores.sh).
 ///
 /// They all speak libretro (libretro.h): plain C functions that take no word
 /// of who is calling, so a core can only be asked about one game at a time.
@@ -23,11 +24,16 @@ final class Core {
     struct Picture {
         enum Colours { case rgb565, rgb555, rgb888 }
 
-        var pixels: Data
+        enum Paint {
+            /// Worked out by the processor, a pixel at a time.
+            case pixels(Data, bytesPerRow: Int, colours: Colours)
+            /// Drawn by the graphics chip, and still in its hands.
+            case surface(IOSurfaceRef)
+        }
+
+        var paint: Paint
         var width: Int
         var height: Int
-        var bytesPerRow: Int
-        var colours: Colours
     }
 
     /// The last frame drawn. A core that has nothing new to show leaves it as it is.
@@ -41,16 +47,34 @@ final class Core {
     var heard: (UnsafeBufferPointer<Int16>) -> Void = { _ in }
     /// Whether a player is holding a button, by libretro's numbers for them.
     var holds: (_ player: Int, _ button: Int) -> Bool = { _, _ in false }
+    /// How far a player leans the stick, from -1 to 1 each way. Up and right are more.
+    var leans: (_ player: Int) -> SIMD2<Float> = { _ in .zero }
 
     fileprivate static var running: Core?
 
     private let library: UnsafeMutableRawPointer
     private let calls: Calls
-    /// The game's bytes, which the core reads from for as long as it runs.
-    private let rom: UnsafeMutableRawBufferPointer
+    /// A cartridge's bytes, which the core reads from for as long as it runs. A disc is read from its file.
+    private let cartridge: UnsafeMutableRawBufferPointer?
     private var colours = Picture.Colours.rgb555
 
-    init(_ system: GameSystem, rom game: Data) throws {
+    /// For a core that draws with the graphics chip: how it asked to, and what it draws on.
+    private var drawing: retro_hw_render_callback?
+    private var canvas: Canvas?
+    /// Pictures still to be kept to ourselves, because they come out wrong.
+    private var spoiled = 0
+    /// Whether it has made any sound, even silence. Only a machine that is up and running does.
+    private var isUp = false
+    private var hasGivenUp = false
+
+    /// What the core leaves for people to choose, and what it gets.
+    private var choices: [String: CString] = [:]
+    private let folders: (system: CString, saves: CString)
+    /// Where a PSP's game saves. A cartridge's keeps its save in the core's memory.
+    private let stick: MemoryStick?
+
+    /// - Parameter battery: what the game saved before, put in as if it had been there all along.
+    init(_ system: GameSystem, rom: Rom, battery saved: BatterySave? = nil) throws {
         Core.running?.close()
 
         let name = system.core
@@ -58,8 +82,22 @@ final class Core {
         guard let library = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { throw Problem.missing(name) }
         self.library = library
         calls = try Calls(library)
-        rom = .allocate(byteCount: game.count, alignment: 16)
-        game.copyBytes(to: rom)
+        let game: CString
+        switch rom {
+        case .cartridge(let bytes):
+            let copy = UnsafeMutableRawBufferPointer.allocate(byteCount: bytes.count, alignment: 16)
+            bytes.copyBytes(to: copy)
+            cartridge = copy
+            // Never opened, only its ending looked at: that's how mGBA tells a GBA game from a GBC one
+            game = CString("game\(system.ending)")
+            stick = nil
+        case .disc(let file):
+            cartridge = nil
+            game = CString(file.path)
+            stick = try MemoryStick(holding: saved)
+        }
+        folders = (CString(Bundle.main.resourcePath ?? ""), CString(stick?.folder.path ?? ""))
+        choices = system.choices.mapValues(CString.init)
 
         Core.running = self
         calls.setEnvironment(answerCore)
@@ -74,22 +112,28 @@ final class Core {
             }
         }
         calls.setSamples { samples, frames in
+            Core.running?.isUp = true
             if let samples { Core.running?.heard(UnsafeBufferPointer(start: samples, count: frames * 2)) }
             return frames
         }
         calls.setPoll {}
-        calls.setInput { player, device, _, button in
-            guard device == RETRO_DEVICE_JOYPAD, let core = Core.running else { return 0 }
-            return core.holds(Int(player), Int(button)) ? 1 : 0
+        calls.setInput { player, device, stick, button in
+            guard let core = Core.running else { return 0 }
+            switch Int32(device) {
+            case RETRO_DEVICE_JOYPAD:
+                return core.holds(Int(player), Int(button)) ? 1 : 0
+            case RETRO_DEVICE_ANALOG where Int32(stick) == RETRO_DEVICE_INDEX_ANALOG_LEFT:
+                let lean = core.leans(Int(player))
+                // Down is more to a core, and up is more to Apple
+                return Int16((Int32(button) == RETRO_DEVICE_ID_ANALOG_X ? lean.x : -lean.y) * Float(Int16.max))
+            default:
+                return 0
+            }
         }
         calls.start()
 
-        // The name is never opened, only its ending looked at: that's how mGBA tells a GBA game from a GBC one.
-        let loaded = "game\(system.ending)".withCString { path in
-            var info = retro_game_info(path: path, data: rom.baseAddress, size: rom.count, meta: nil)
-            return calls.load(&info)
-        }
-        guard loaded else {
+        var info = retro_game_info(path: game.pointer, data: cartridge?.baseAddress, size: cartridge?.count ?? 0, meta: nil)
+        guard calls.load(&info) else {
             close()
             throw Problem.refused
         }
@@ -101,6 +145,32 @@ final class Core {
         samplesPerSecond = about.timing.sample_rate
         let shape = about.geometry
         aspect = shape.aspect_ratio > 0 ? Double(shape.aspect_ratio) : Double(shape.base_width) / Double(shape.base_height)
+        if stick == nil {
+            fill(RETRO_MEMORY_SAVE_RAM, with: saved?.data)
+            fill(RETRO_MEMORY_RTC, with: saved?.clock)
+        }
+        if drawing != nil { try switchOn(width: Int(shape.base_width), height: Int(shape.base_height)) }
+    }
+
+    /// Give a core that draws with the graphics chip something to draw on, and wait for its machine. A PSP gets itself
+    /// ready on a thread of its own, and until then there's no game to run, nor to take a snapshot of.
+    private func switchOn(width: Int, height: Int) throws {
+        canvas = Canvas(width: width, height: height)
+        guard canvas != nil else {
+            drawing = nil
+            close()
+            throw Problem.refused
+        }
+        drawing?.context_reset?()
+        let patience = Date.now + 15
+        while !isUp, !hasGivenUp, .now < patience {
+            calls.run()
+            usleep(1000)
+        }
+        guard isUp else {
+            close()
+            throw Problem.refused
+        }
     }
 
     /// Whether this is still the game in the core. Once it isn't, there's nothing to run, read or write, so nothing happens.
@@ -108,20 +178,27 @@ final class Core {
 
     /// Run the game for one frame of its own time.
     func runFrame() {
-        if isOpen { calls.run() }
+        guard isOpen else { return }
+        canvas?.use()
+        calls.run()
     }
 
     func restart() {
-        if isOpen { calls.reset() }
+        guard isOpen else { return }
+        canvas?.use()
+        calls.reset()
     }
 
     /// Done with this game.
     func close() {
         guard isOpen else { return }
+        canvas?.use()
+        if canvas != nil { drawing?.context_destroy?() }
         calls.unload()
         calls.stop()
+        canvas = nil
         Core.running = nil
-        rom.deallocate()
+        cartridge?.deallocate()
         dlclose(library)
     }
 
@@ -129,15 +206,9 @@ final class Core {
 
     /// What the game keeps when it's switched off, or nil for a game that keeps nothing.
     var battery: BatterySave? {
-        get {
-            guard let data = memory(RETRO_MEMORY_SAVE_RAM) else { return nil }
-            return BatterySave(data: data, clock: memory(RETRO_MEMORY_RTC))
-        }
-        // Put in before the first frame, as if it had been in the cartridge all along.
-        set {
-            fill(RETRO_MEMORY_SAVE_RAM, with: newValue?.data)
-            fill(RETRO_MEMORY_RTC, with: newValue?.clock)
-        }
+        if let stick { return stick.save }
+        guard let data = memory(RETRO_MEMORY_SAVE_RAM) else { return nil }
+        return BatterySave(data: data, clock: memory(RETRO_MEMORY_RTC))
     }
 
     private func memory(_ kind: Int32) -> Data? {
@@ -159,6 +230,7 @@ final class Core {
     /// This exact moment, to carry on from later, here or in the browser.
     func snapshot() -> Data? {
         guard isOpen else { return nil }
+        canvas?.use()
         var data = Data(count: calls.snapshotSize())
         let worked = data.withUnsafeMutableBytes { calls.takeSnapshot($0.baseAddress, $0.count) }
         return worked ? data : nil
@@ -167,7 +239,12 @@ final class Core {
     /// Carry on from a snapshot. False when the core can't make sense of it, and the game goes on as it was.
     @discardableResult
     func resume(_ snapshot: Data) -> Bool {
-        isOpen && snapshot.withUnsafeBytes { calls.resumeSnapshot($0.baseAddress, $0.count) }
+        guard isOpen else { return false }
+        canvas?.use()
+        let worked = snapshot.withUnsafeBytes { calls.resumeSnapshot($0.baseAddress, $0.count) }
+        // A PSP is caught halfway through drawing something, and has lost the half it had.
+        if worked, canvas != nil { spoiled = 4 }
+        return worked
     }
 
     // MARK: What the core says back
@@ -175,7 +252,16 @@ final class Core {
     private func drew(_ pixels: UnsafeRawPointer?, width: Int, height: Int, bytesPerRow: Int) {
         // No pixels means the same picture again
         guard let pixels else { return }
-        picture = Picture(pixels: Data(bytes: pixels, count: bytesPerRow * height), width: width, height: height, bytesPerRow: bytesPerRow, colours: colours)
+        guard let canvas else {
+            picture = Picture(paint: .pixels(Data(bytes: pixels, count: bytesPerRow * height), bytesPerRow: bytesPerRow, colours: colours), width: width, height: height)
+            return
+        }
+        // Not really pixels: that it has finished drawing them
+        if spoiled > 0 {
+            spoiled -= 1
+        } else if isUp {
+            picture = Picture(paint: .surface(canvas.finished()), width: width, height: height)
+        }
     }
 
     /// The core asking what it may do. Anything not answered, it does without.
@@ -191,10 +277,70 @@ final class Core {
         case RETRO_ENVIRONMENT_GET_CAN_DUPE:
             data?.storeBytes(of: true, as: Bool.self)
             return true
+        // The rest is only for a PSP, which is a small computer of its own. The others do without, as they always have.
+        case _ where choices.isEmpty:
+            return false
+        case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+            offerToListen(data?.assumingMemoryBound(to: retro_log_callback.self))
+            return true
+        case RETRO_ENVIRONMENT_SET_HW_RENDER:
+            return offerCanvas(to: data?.assumingMemoryBound(to: retro_hw_render_callback.self))
+        case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+            data?.storeBytes(of: folders.system.pointer, as: UnsafePointer<CChar>.self)
+            return true
+        case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+            data?.storeBytes(of: folders.saves.pointer, as: UnsafePointer<CChar>.self)
+            return true
+        case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+            data?.storeBytes(of: 2, as: UInt32.self)
+            return true
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+            takeUsualChoices(from: data?.load(as: retro_core_options_v2.self).definitions)
+            return true
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
+            takeUsualChoices(from: data?.load(as: retro_core_options_v2_intl.self).us?.pointee.definitions)
+            return true
+        case RETRO_ENVIRONMENT_GET_VARIABLE:
+            guard let asked = data?.assumingMemoryBound(to: retro_variable.self), let key = asked.pointee.key,
+                  let choice = choices[String(cString: key)] else { return false }
+            asked.pointee.value = choice.pointer
+            return true
+        case RETRO_ENVIRONMENT_SHUTDOWN:
+            hasGivenUp = true
+            return true
         default:
             return false
         }
     }
+
+    /// Yes to a core that would draw with the graphics chip, in the one way this app knows.
+    private func offerCanvas(to request: UnsafeMutablePointer<retro_hw_render_callback>?) -> Bool {
+        guard let request, [RETRO_HW_CONTEXT_OPENGLES2, RETRO_HW_CONTEXT_OPENGLES3].contains(request.pointee.context_type) else { return false }
+        request.pointee.get_current_framebuffer = { UInt(Core.running?.canvas?.frame ?? 0) }
+        request.pointee.get_proc_address = { name in
+            // Every program's own and its libraries' functions, by name
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: retro_proc_address_t.self) }
+        }
+        drawing = request.pointee
+        return true
+    }
+
+    /// The core's own choice wherever we haven't made one, as in the browser.
+    private func takeUsualChoices(from definitions: UnsafeMutablePointer<retro_core_option_v2_definition>?) {
+        guard var definition = definitions else { return }
+        while let key = definition.pointee.key {
+            let name = String(cString: key)
+            if choices[name] == nil, let usual = definition.pointee.default_value { choices[name] = CString(String(cString: usual)) }
+            definition += 1
+        }
+    }
+}
+
+/// Words as C has them, for a core to look at whenever it likes.
+private final class CString {
+    let pointer: UnsafePointer<CChar>
+    init(_ words: String) { pointer = UnsafePointer(strdup(words)) }
+    deinit { free(UnsafeMutableRawPointer(mutating: pointer)) }
 }
 
 /// Asked from the moment a core is opened, before it has a game.

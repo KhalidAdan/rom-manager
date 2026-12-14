@@ -90,7 +90,7 @@ final class Sitting: Identifiable {
         }
     }
 
-    private func start(with rom: Data) async throws {
+    private func start(with rom: Rom) async throws {
         phase = .loading("Finding your save")
         let plan = try await sync.prepare()
         if isClosed { return }
@@ -117,7 +117,7 @@ final class Sitting: Identifiable {
     }
 
     /// The game, kept while someone chooses between two saves.
-    @ObservationIgnored private var waitingRom: Data?
+    @ObservationIgnored private var waitingRom: Rom?
 
     func settle(_ conflict: SaveSync.Conflict, keepOther: Bool) async {
         guard let rom = waitingRom else { return }
@@ -377,12 +377,12 @@ final class Sitting: Identifiable {
 struct RomStore {
     var folder = URL.cachesDirectory.appending(path: "games")
 
-    func rom(_ game: Int, from server: Server) async throws -> Data {
+    func rom(_ game: Int, from server: Server) async throws -> Rom {
         let file = folder.appending(path: "\(Data(server.address.absoluteString.utf8).sha256.prefix(16))-\(game)")
-        if let data = try? Data(contentsOf: file) { return data }
+        if let data = try? Data(contentsOf: file) { return .cartridge(data) }
         let data = try await server.rom(game)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
-        return data
+        return .cartridge(data)
     }
 }
