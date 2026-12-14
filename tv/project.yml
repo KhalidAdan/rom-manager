@@ -20,6 +20,10 @@ targets:
     sources:
       - path: Romstho
         excludes: [Info.plist]
+      # What a PSP has built in
+      - path: Cores/PPSSPP
+        type: folder
+        buildPhase: resources
       # The browser's own typefaces
       - path: ../public/fonts/InstrumentSans/InstrumentSans-VariableFont_wdth,wght.ttf
         buildPhase: resources
@@ -30,8 +34,8 @@ targets:
       - path: ../public/fonts/SpaceMono/SpaceMono-BoldItalic.ttf
         buildPhase: resources
     dependencies:
-      # Carried in the app and opened by name (Emulator/Core.swift), never linked: all
-      # three have functions of the same names.
+      # Carried in the app and opened by name (Emulator/Core.swift), never linked: they
+      # all have functions of the same names.
       - framework: Cores/mgba.xcframework
         link: false
         embed: true
@@ -39,6 +43,9 @@ targets:
         link: false
         embed: true
       - framework: Cores/snes9x.xcframework
+        link: false
+        embed: true
+      - framework: Cores/ppsspp.xcframework
         link: false
         embed: true
     settings:
@@ -55,7 +62,7 @@ targets:
     platform: tvOS
     sources:
       - path: RomsthoTests
-        excludes: ["**/*.s", "**/*.sh", "**/*.py"]
+        excludes: ["**/*.s", "**/*.c", "**/*.sh", "**/*.py"]
     dependencies:
       - target: Romstho
     settings:

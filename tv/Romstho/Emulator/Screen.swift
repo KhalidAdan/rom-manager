@@ -3,20 +3,22 @@ import Metal
 import UIKit
 
 /// The game's picture, as large as the TV allows at its own shape, with its
-/// pixels left square-edged.
+/// pixels left square-edged. Only one drawn by the graphics chip is smoothed:
+/// it has too many for anyone to have placed them by hand.
 final class Screen: UIView {
-    private let picture = CALayer()
+    private let picture: CALayer
     private let aspect: Double
     /// A black dot in the corner, where there's never any game. tvOS doesn't say when it showed an ordinary picture, but
     /// it does of one that Metal drew, so this one goes off together with each of the game's.
     private let dot = CAMetalLayer()
     private let dots = MTLCreateSystemDefaultDevice()?.makeCommandQueue()
 
-    init(aspect: Double) {
-        self.aspect = aspect
+    init(for core: Core) {
+        aspect = core.aspect
+        picture = core.canvas?.layer ?? CALayer()
         super.init(frame: .zero)
         backgroundColor = .black
-        picture.magnificationFilter = .nearest
+        picture.magnificationFilter = core.canvas == nil ? .nearest : .linear
         picture.isOpaque = true
         // Each frame replaces the last at once, with no fade between them
         picture.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
@@ -39,13 +41,18 @@ final class Screen: UIView {
         picture.frame = CGRect(x: (bounds.width - width) / 2, y: (bounds.height - height) / 2, width: width, height: height)
     }
 
-    func show(_ new: Core.Picture) {
-        picture.contents = Screen.image(of: new)
+    /// What the game looks like now.
+    func show(_ core: Core) {
+        if let canvas = core.canvas {
+            canvas.show()
+        } else if let new = core.picture {
+            picture.contents = Screen.image(of: new)
+        }
     }
 
     /// And say when it was on the TV, by the system's clock.
-    func show(_ new: Core.Picture, whenShown: @escaping (CFTimeInterval) -> Void) {
-        show(new)
+    func show(_ core: Core, whenShown: @escaping (CFTimeInterval) -> Void) {
+        show(core)
         // The simulator has no TV to ask
         #if !targetEnvironment(simulator)
         guard let drawable = dot.nextDrawable(), let commands = dots?.makeCommandBuffer() else { return }

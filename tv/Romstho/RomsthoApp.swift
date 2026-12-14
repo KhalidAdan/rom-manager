@@ -27,8 +27,9 @@ struct RomsthoApp: App {
             .background(.black)
             .preferredColorScheme(.dark)
             .onChange(of: scene) { _, scene in
-                // Off to the home screen: hold the game there, and upload where it is.
-                if scene == .background { model.wentBehind() }
+                // Off to the home screen, or something came up in front: hold the game there, and upload where it is. Not
+                // once it's really gone, because by then a game that draws with the graphics chip mustn't any more.
+                if scene != .active { model.wentBehind() }
             }
         }
     }

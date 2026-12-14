@@ -7,19 +7,34 @@ final class PadsTests: XCTestCase {
 
     private let a = Int(RETRO_DEVICE_ID_JOYPAD_A), start = Int(RETRO_DEVICE_ID_JOYPAD_START), select = Int(RETRO_DEVICE_ID_JOYPAD_SELECT)
     private let first = Pad(), second = Pad()
-    private var held: [ObjectIdentifier: Set<Int>] = [:]
+    private var held: [ObjectIdentifier: Pads.Hands] = [:]
     private var menus = 0
 
     private lazy var pads: Pads = {
         let pads = Pads()
-        pads.controllers = { [self] in [first, second].map { (ObjectIdentifier($0), held[ObjectIdentifier($0)] ?? []) } }
+        pads.controllers = { [self] in [first, second].map { (ObjectIdentifier($0), held[ObjectIdentifier($0)] ?? .init()) } }
         pads.onMenu = { [self] in menus += 1 }
         return pads
     }()
 
-    private func hold(_ buttons: Set<Int>, on pad: Pad) {
-        held[ObjectIdentifier(pad)] = buttons
+    private func hold(_ buttons: Set<Int>, stick: SIMD2<Float> = .zero, on pad: Pad) {
+        held[ObjectIdentifier(pad)] = .init(buttons: buttons, stick: stick)
         pads.look()
+    }
+
+    func testTheStickIsTheArrowsOnAConsoleWithoutOne() {
+        hold([], stick: [0.9, 0], on: first)
+
+        XCTAssertTrue(pads.holds(0, Int(RETRO_DEVICE_ID_JOYPAD_RIGHT)))
+        XCTAssertEqual(pads.leans(0), .zero)
+    }
+
+    func testTheStickIsItselfOnAConsoleWithOne() {
+        pads.hasStick = true
+        hold([], stick: [0.9, -0.2], on: first)
+
+        XCTAssertEqual(pads.leans(0), [0.9, -0.2])
+        XCTAssertFalse(pads.holds(0, Int(RETRO_DEVICE_ID_JOYPAD_RIGHT)))
     }
 
     func testWhoeverPressesFirstIsPlayerOne() {

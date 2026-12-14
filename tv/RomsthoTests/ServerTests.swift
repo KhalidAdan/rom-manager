@@ -54,10 +54,14 @@ final class ServerTests: XCTestCase {
         func play() async throws {
             await sitting.open()
             let console = try XCTUnwrap(sitting.console, "\(sitting.phase)")
-            console.pads.controllers = { [self] in [(ObjectIdentifier(self), held)] }
+            console.pads.controllers = { [self] in [(ObjectIdentifier(self), .init(buttons: held))] }
             sitting.controllersChanged()
             XCTAssertEqual(sitting.phase, .playing)
-            // A button held since before the game began is taken to be the one that started it
+            try await seesNothingHeld()
+        }
+
+        /// A button held since before the game began, or the menu closed, is taken to be the one that did it.
+        func seesNothingHeld() async throws {
             try await Task.sleep(for: .milliseconds(100))
         }
 
@@ -105,7 +109,7 @@ final class ServerTests: XCTestCase {
         let signedIn = Server(address: account.address, cookie: cookie)
         let library = try await signedIn.library()
         XCTAssertEqual(library.player.id, account.player)
-        XCTAssertEqual(library.shelves.map(\.title), ["GBA", "SNES", "GBC"])
+        XCTAssertEqual(library.shelves.map(\.title), ["GBA", "SNES", "PSP", "GBC"])
 
         try await signedIn.signOut()
         do {
@@ -184,6 +188,7 @@ final class ServerTests: XCTestCase {
         await tv.sitting.hold()
         await tv.sitting.save(to: 2)
         XCTAssertEqual(tv.sitting.phase, .playing)
+        try await tv.seesNothingHeld()
         try await tv.pressA()
         XCTAssertEqual(try tv.presses, 2)
 
@@ -213,6 +218,55 @@ final class ServerTests: XCTestCase {
         try await other.play()
         XCTAssertEqual(try other.presses, 1)
         await other.sitting.leave()
+    }
+
+    // MARK: Discs
+
+    /// Everyone's PSP games are the same, but only one person can have one out at a time.
+    private func disc(_ number: Int) async throws -> Game {
+        let library = try await account.server().library()
+        return try XCTUnwrap(library.shelves.first { $0.title == "PSP" }?.games[number])
+    }
+
+    func testPlaysAPspGameAndCarriesOnOnAnotherDevice() async throws {
+        game = try await disc(0)
+        let tv = machine("Bedroom TV")
+        try await tv.play()
+        try await tv.pressA()
+        try await tv.pressA()
+        XCTAssertEqual(try tv.presses, 2)
+        await tv.sitting.leave()
+
+        let other = machine("Living room TV")
+        try await other.play()
+        XCTAssertEqual(other.sitting.notice, "Right where you left off on Bedroom TV")
+        XCTAssertEqual(try other.presses, 2)
+        try await other.pressA()
+        XCTAssertEqual(try other.presses, 3)
+        await other.sitting.leave()
+    }
+
+    func testGoesOnWithADiscThatWasCutOff() async throws {
+        let game = try await disc(1), server = account.server()
+        _ = try await server.startSession(game.id)
+        let store = RomStore(folder: .temporaryDirectory.appending(path: UUID().uuidString))
+        var arrived: [Int] = []
+        do {
+            _ = try await store.rom(game, from: server) { bytes, _ in
+                arrived.append(bytes)
+                Plug.isOut = true
+            }
+            XCTFail("the plug is out")
+        } catch is Server.Unreachable {}
+        XCTAssertEqual(arrived, [16 * 1024 * 1024], "one piece of two")
+
+        Plug.isOut = false
+        let rom = try await store.rom(game, from: server) { bytes, _ in arrived.append(bytes) }
+
+        let little = try Cartridge.file("disc.iso")
+        XCTAssertEqual(arrived, [16 * 1024 * 1024, 300 * little.count], "only the other piece")
+        guard case .disc(let file) = rom else { return XCTFail("a PSP game is a disc") }
+        XCTAssertEqual(try Data(contentsOf: file), Data((0 ..< 300).map { _ in little }.joined()))
     }
 
     // MARK: Saves

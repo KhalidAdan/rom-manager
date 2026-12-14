@@ -143,8 +143,9 @@ struct Server {
 
     // MARK: The library
 
+    /// Only games this app can play: a server may know of more consoles than it does.
     func library() async throws -> Library {
-        try await get("/api/couch")
+        try await get("/api/couch?plays=\(GameSystem.allCases.map(\.rawValue).joined(separator: ","))")
     }
 
     /// A picture, or a game's art, by the path the server gave for it.
@@ -155,6 +156,18 @@ struct Server {
     /// The game itself. Only for whoever has it out, which starting a session sees to.
     func rom(_ game: Int) async throws -> Data {
         try await send("/api/games/\(game)/rom") { $0.timeoutInterval = 60 }.0
+    }
+
+    /// The next piece of a game that's on a disc, which is too big to come at once, and how big the whole disc is.
+    func piece(of game: Int, from start: Int) async throws -> (data: Data, size: Int) {
+        let (data, response) = try await send("/api/games/\(game)/rom") { request in
+            request.timeoutInterval = 60
+            request.setValue("bytes=\(start)-", forHTTPHeaderField: "Range")
+        }
+        // "bytes 0-16777215/1340080128"
+        let size = response.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap { Int($0) }
+        guard let size, !data.isEmpty else { throw Unreachable() }
+        return (data, size)
     }
 
     // MARK: Playing

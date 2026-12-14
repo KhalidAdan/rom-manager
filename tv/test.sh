@@ -13,7 +13,7 @@ port=5198
 server=
 trap '[ -z "$server" ] || kill "$server" 2> /dev/null; rm -rf "$work"' EXIT
 
-export DATABASE_URL="file:$work/test.db" SESSION_SECRET=test DEPLOY_SECRET=test
+export DATABASE_URL="file:$work/test.db" DISCS_FOLDER="$work/discs" SESSION_SECRET=test DEPLOY_SECRET=test
 export TWITCH_CLIENT_ID=none TWITCH_SECRET=none APP_URL= SIGN_IN=accounts
 
 cd "$here/.."

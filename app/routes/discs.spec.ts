@@ -253,18 +253,20 @@ describe("a game on disc", () => {
     expect(discsHere()).toEqual([]);
   });
 
-  it("is on the couch's shelves, but not sent to the TV, which can't play it", async () => {
+  it("is only sent to a TV whose app says it can play one", async () => {
     let admin = await anAdmin();
     await addDisc(admin.id, "Lumines.iso", aPspDisc());
     await aGame({ title: "Metroid Fusion" });
+    let shelvesFor = async (path: string) => {
+      let request = await aRequestFrom(admin.id, path);
+      let tv = await (await couchRoute.loader(routeArgs(request, {}))).json();
+      return tv.shelves.map(({ title }: { title: string }) => title);
+    };
 
-    let request = await aRequestFrom(admin.id, "/api/couch");
-    let tv = await (await couchRoute.loader(routeArgs(request, {}))).json();
-
-    let browser = await getCouchShelves(admin.id);
-    expect(browser.map(({ title }) => title)).toEqual(["GBA", "PSP"]);
-    expect(tv.shelves.map(({ title }: { title: string }) => title)).toEqual([
+    expect(await shelvesFor("/api/couch")).toEqual(["GBA"]);
+    expect(await shelvesFor("/api/couch?plays=GBA,PSP")).toEqual([
       "GBA",
+      "PSP",
     ]);
   });
 });

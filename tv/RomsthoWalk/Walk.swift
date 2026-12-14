@@ -9,7 +9,7 @@ final class Walk: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "app.romstho.tv")
     private let remote = XCUIRemote.shared
     /// How many games are on each shelf.
-    private let shelves = [12, 50, 12, 11]
+    private let shelves = [12, 50, 12, 3, 11]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -92,18 +92,18 @@ final class Walk: XCTestCase {
     // MARK: The walks
 
     func testEveryPressIsOneStep() {
-        var shelf = 0, places = [0, 0, 0, 0]
+        var shelf = 0, places = shelves.map { _ in 0 }
         func step(_ button: XCUIRemote.Button) {
             switch button {
             case .up: shelf = max(shelf - 1, 0)
-            case .down: shelf = min(shelf + 1, 3)
+            case .down: shelf = min(shelf + 1, shelves.count - 1)
             case .left: places[shelf] = max(places[shelf] - 1, 0)
             default: places[shelf] = min(places[shelf] + 1, shelves[shelf] - 1)
             }
         }
 
         // Down to the last shelf and back, then the same from the middle of a long one
-        var presses: [XCUIRemote.Button] = [.down, .down, .down, .up, .up, .up, .down]
+        var presses: [XCUIRemote.Button] = [.down, .down, .down, .down, .up, .up, .up, .up, .down]
         presses += Array(repeating: .right, count: 9) + [.down, .up, .down, .down, .up, .up, .up]
         // Then anywhere, the same way each time
         var seed: UInt64 = 42
@@ -127,6 +127,43 @@ final class Walk: XCTestCase {
         XCTAssertEqual(here, "\(shelf)/\(places[shelf])", "after all of them in a hurry")
         remote.press(.right, forDuration: 12)
         XCTAssertEqual(here, "\(shelf)/\(shelves[shelf] - 1)", "holding right goes to the end of the shelf")
+    }
+
+    /// A PSP draws with the graphics chip, which tvOS allows nobody who isn't on the screen.
+    func testAPspGameWaitsWhileYoureSomewhereElse() {
+        for shelf in 1 ... 3 { press(.down, leadsTo: "\(shelf)/0") }
+        // The other two are still lent out to players in ServerTests
+        press(.right, leadsTo: "3/1")
+        press(.right, leadsTo: "3/2")
+        press(.select, then: 8)
+        XCTAssertGreaterThan(gameColour().max()!, 100, "the game is on")
+        let colour = gameColour()
+
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.TVSettings")
+        settings.activate()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
+        pause(10)
+        XCTAssertNotEqual(gameColour(), colour, "the settings are in front")
+        app.activate()
+        pause(2)
+
+        XCTAssertTrue(here.hasPrefix("Resume"), here)
+        press(.select, then: 1.5)
+        XCTAssertEqual(gameColour(), colour, "and it's where it was")
+        press(.menu, leadsTo: "Resume", then: 2.5)
+        for line in ["Save to a slot", "Restart", "Save and quit"] { press(.down, leadsTo: line) }
+        press(.select, leadsTo: "3/2", then: 6)
+    }
+
+    /// Red, green and blue near the bottom right, where the test game is one colour.
+    private func gameColour() -> [UInt8] {
+        let image = XCUIScreen.main.screenshot().image.cgImage!
+        var pixel = [UInt8](repeating: 0, count: 4)
+        CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.draw(image, in: CGRect(x: -1700, y: -100, width: 1920, height: 1080))
+        return Array(pixel.prefix(3))
     }
 
     func testInAndOutOfAGame() {

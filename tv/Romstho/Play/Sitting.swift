@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// One sitting with one game, from finding the right save to handing it back,
 /// step for step as in the browser (app/lib/player/player-controller.ts).
@@ -9,7 +10,7 @@ import Observation
 @Observable
 final class Sitting: Identifiable {
     enum Phase: Equatable {
-        case loading(String, canSkip: Bool = false)
+        case loading(String, detail: String? = nil, canSkip: Bool = false)
         case conflict(SaveSync.Conflict)
         case playing
         case menu
@@ -54,6 +55,7 @@ final class Sitting: Identifiable {
     private let roms: RomStore
     private var session: String?
     private var timers: [Task<Void, Never>] = []
+    private var fetching: Task<Rom, Error>?
     private var isClosed = false
     private var isSkipping = false
     private var noticeTimer: Task<Void, Never>?
@@ -79,9 +81,15 @@ final class Sitting: Identifiable {
         do {
             let session = try await server.startSession(game.id)
             self.session = session.sessionId
-            // The big download, so it runs while the saves are sorted out
-            async let rom = roms.rom(game.id, from: server)
+            // The big download, so it runs while the other device hands over
+            let fetching = Task { [roms, game, server] in
+                try await roms.rom(game, from: server) { [weak self] bytes, size in self?.showProgress(bytes, of: size) }
+            }
+            self.fetching = fetching
             if let device = session.takenOverFrom { await waitForHandover(from: device) }
+            if isClosed { return }
+            phase = Sitting.loadingTheGame
+            let rom = try await fetching.value
             if isClosed { return }
             try await start(with: rom)
         } catch {
@@ -90,7 +98,15 @@ final class Sitting: Identifiable {
         }
     }
 
-    private func start(with rom: Data) async throws {
+    private static let loadingTheGame = Phase.loading("Loading the game")
+
+    /// Only a disc takes long enough to wonder about.
+    private func showProgress(_ bytes: Int, of size: Int) {
+        guard case .loading("Loading the game", _, _) = phase else { return }
+        phase = .loading("Loading the game", detail: "\(bytes / 1_000_000) of \(size / 1_000_000) MB")
+    }
+
+    private func start(with rom: Rom) async throws {
         phase = .loading("Finding your save")
         let plan = try await sync.prepare()
         if isClosed { return }
@@ -100,6 +116,9 @@ final class Sitting: Identifiable {
             return
         }
 
+        // A disc can take minutes to come, and someone may have gone to look at something else
+        while UIApplication.shared.applicationState == .background { try await Task.sleep(for: .milliseconds(200)) }
+        if isClosed { return }
         let console = try Console(game.system, rom: rom, battery: plan.battery)
         self.console = console
         lastSeen = plan.battery
@@ -117,7 +136,7 @@ final class Sitting: Identifiable {
     }
 
     /// The game, kept while someone chooses between two saves.
-    @ObservationIgnored private var waitingRom: Data?
+    @ObservationIgnored private var waitingRom: Rom?
 
     func settle(_ conflict: SaveSync.Conflict, keepOther: Bool) async {
         guard let rom = waitingRom else { return }
@@ -347,6 +366,10 @@ final class Sitting: Identifiable {
         guard !isClosed, phase != .leaving else { return }
         phase = .leaving
         stopTimers()
+        // What there is of a disc stays, to go on from next time. Wait until it has really stopped, or that time may be
+        // writing to the same file.
+        fetching?.cancel()
+        _ = await fetching?.result
         console?.pause()
         letSaveSettle()
         await snapshot()
@@ -369,20 +392,5 @@ final class Sitting: Identifiable {
         // Never rests. Better a save that might be halfway through a tick than none at all.
         lastSeen = console.battery
         isSaveMoving = false
-    }
-}
-
-/// Games fetched from the server, kept for next time. A game's bytes never
-/// change, so one that's here is right.
-struct RomStore {
-    var folder = URL.cachesDirectory.appending(path: "games")
-
-    func rom(_ game: Int, from server: Server) async throws -> Data {
-        let file = folder.appending(path: "\(Data(server.address.absoluteString.utf8).sha256.prefix(16))-\(game)")
-        if let data = try? Data(contentsOf: file) { return data }
-        let data = try await server.rom(game)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
-        return data
     }
 }
