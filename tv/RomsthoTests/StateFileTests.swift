@@ -2,7 +2,7 @@ import XCTest
 @testable import Romstho
 
 /// Snapshots have to cross between the browser and the TV. The ones here were
-/// made by the browser's player (EmulatorJS 4.1.1), with three presses of A.
+/// made by the browser's emulators, with three presses of A (a PSP's Circle).
 final class StateFileTests: XCTestCase {
     func testCarriesOnFromTheBrowsersSnapshot() throws {
         let save = try BatterySave(data: Cartridge.file("from-browser.srm"), clock: nil)
@@ -21,10 +21,31 @@ final class StateFileTests: XCTestCase {
         XCTAssertEqual(try Cartridge.presses(in: XCTUnwrap(core.battery)), 4, "and it plays on from there")
     }
 
-    func testWritesWhatTheBrowserWrites() throws {
-        let file = try Cartridge.file("from-browser.state")
+    func testCarriesOnFromTheBrowsersPspSnapshot() throws {
+        let core = try Core(.psp, rom: Cartridge.rom(for: .psp))
+        defer { core.close() }
 
-        XCTAssertEqual(try StateFile.wrap(XCTUnwrap(StateFile.unwrap(file))), file)
+        XCTAssertTrue(try core.resume(XCTUnwrap(StateFile.unwrap(pspSnapshot()))))
+
+        var isHoldingA = true
+        core.holds = { _, button in button == Int(RETRO_DEVICE_ID_JOYPAD_A) && isHoldingA }
+        core.run(4)
+        isHoldingA = false
+        core.run(4)
+        XCTAssertEqual(try Cartridge.presses(in: XCTUnwrap(core.battery)), 4, "three in the browser, and one here")
+    }
+
+    /// It's 40 MB, so it's kept zipped.
+    private func pspSnapshot() throws -> Data {
+        let zipped = try Cartridge.file("from-browser-psp.state.gz")
+        // Apple unzips what's between gzip's own beginning and end
+        return try (zipped.dropFirst(10).dropLast(8) as NSData).decompressed(using: .zlib) as Data
+    }
+
+    func testWritesWhatTheBrowserWrites() throws {
+        for file in try [Cartridge.file("from-browser.state"), pspSnapshot()] {
+            XCTAssertTrue(try StateFile.wrap(XCTUnwrap(StateFile.unwrap(file))) == file)
+        }
     }
 
     func testTakesASnapshotWithNothingAroundIt() {

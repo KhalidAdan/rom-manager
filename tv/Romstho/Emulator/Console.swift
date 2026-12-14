@@ -17,7 +17,7 @@ final class Console {
 
     init(_ system: GameSystem, rom: Rom, battery: BatterySave?) throws {
         core = try Core(system, rom: rom, battery: battery)
-        screen = Screen(aspect: core.aspect)
+        screen = Screen(for: core)
         sound = Sound(samplesPerSecond: core.samplesPerSecond, framesPerSecond: core.framesPerSecond)
         core.heard = { [sound] in sound.add($0) }
         core.holds = { [pads] player, button in MainActor.assumeIsolated { pads.holds(player, button) } }
@@ -29,7 +29,10 @@ final class Console {
 
     var battery: BatterySave? { core.battery }
 
-    func snapshot() -> Data? { core.snapshot().map(StateFile.wrap) }
+    /// tvOS ends an app that uses the graphics chip while it isn't on the screen, and a PSP uses it even for a snapshot.
+    private var isOutOfReach: Bool { core.canvas != nil && UIApplication.shared.applicationState == .background }
+
+    func snapshot() -> Data? { isOutOfReach ? nil : core.snapshot().map(StateFile.wrap) }
 
     @discardableResult
     func resume(_ file: Data) -> Bool {
@@ -41,7 +44,7 @@ final class Console {
 
     /// What's on the screen, to recognise the moment by.
     func screenshot() -> Data? {
-        core.picture.flatMap(Screen.image).flatMap { UIImage(cgImage: $0).pngData() }
+        isOutOfReach ? nil : core.picture.flatMap(Screen.image).flatMap { UIImage(cgImage: $0).pngData() }
     }
 
     var isPlaying: Bool { clock != nil }
@@ -73,7 +76,7 @@ final class Console {
     /// Let a moment of the game pass with nobody touching it.
     func runFrames(_ count: Int) {
         for _ in 0 ..< count { core.runFrame() }
-        if let picture = core.picture { screen.show(picture) }
+        screen.show(core)
     }
 
     /// The TV has begun a frame, and wants to know what's in it by the time it begins the next.
@@ -106,8 +109,8 @@ final class Console {
             sound.follow(gameSpeed: 1)
             for _ in 0 ..< now { core.runFrame() }
         }
-        guard !pace.leavesOneOut(), let picture = core.picture else { return }
-        screen.show(picture) { [weak self] shown in
+        guard !pace.leavesOneOut() else { return }
+        screen.show(core) { [weak self] shown in
             // Ready by then means on the TV one of its frames later
             self?.pace.shown(late: (shown - due) / tvFrame - 1)
         }

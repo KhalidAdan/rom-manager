@@ -129,6 +129,43 @@ final class Walk: XCTestCase {
         XCTAssertEqual(here, "\(shelf)/\(shelves[shelf] - 1)", "holding right goes to the end of the shelf")
     }
 
+    /// A PSP draws with the graphics chip, which tvOS allows nobody who isn't on the screen.
+    func testAPspGameWaitsWhileYoureSomewhereElse() {
+        for shelf in 1 ... 3 { press(.down, leadsTo: "\(shelf)/0") }
+        // The other two are still lent out to players in ServerTests
+        press(.right, leadsTo: "3/1")
+        press(.right, leadsTo: "3/2")
+        press(.select, then: 8)
+        XCTAssertGreaterThan(gameColour().max()!, 100, "the game is on")
+        let colour = gameColour()
+
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.TVSettings")
+        settings.activate()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10))
+        pause(10)
+        XCTAssertNotEqual(gameColour(), colour, "the settings are in front")
+        app.activate()
+        pause(2)
+
+        XCTAssertTrue(here.hasPrefix("Resume"), here)
+        press(.select, then: 1.5)
+        XCTAssertEqual(gameColour(), colour, "and it's where it was")
+        press(.menu, leadsTo: "Resume", then: 2.5)
+        for line in ["Save to a slot", "Restart", "Save and quit"] { press(.down, leadsTo: line) }
+        press(.select, leadsTo: "3/2", then: 6)
+    }
+
+    /// Red, green and blue near the bottom right, where the test game is one colour.
+    private func gameColour() -> [UInt8] {
+        let image = XCUIScreen.main.screenshot().image.cgImage!
+        var pixel = [UInt8](repeating: 0, count: 4)
+        CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.draw(image, in: CGRect(x: -1700, y: -100, width: 1920, height: 1080))
+        return Array(pixel.prefix(3))
+    }
+
     func testInAndOutOfAGame() {
         press(.down, leadsTo: "1/0")
         press(.down, leadsTo: "2/0")

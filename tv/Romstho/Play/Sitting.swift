@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// One sitting with one game, from finding the right save to handing it back,
 /// step for step as in the browser (app/lib/player/player-controller.ts).
@@ -115,6 +116,9 @@ final class Sitting: Identifiable {
             return
         }
 
+        // A disc can take minutes to come, and someone may have gone to look at something else
+        while UIApplication.shared.applicationState == .background { try await Task.sleep(for: .milliseconds(200)) }
+        if isClosed { return }
         let console = try Console(game.system, rom: rom, battery: plan.battery)
         self.console = console
         lastSeen = plan.battery

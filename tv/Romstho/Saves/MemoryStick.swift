@@ -7,7 +7,9 @@ import zlib
 /// (app/lib/player/memory-stick.ts), because that's how a save is recognised as
 /// unchanged.
 struct MemoryStick {
-    struct NotOne: Error {}
+    struct NotOne: LocalizedError {
+        var errorDescription: String? { "Your save for this game can't be read. An older one may be in its history, in your browser." }
+    }
 
     struct File: Equatable {
         var path: String

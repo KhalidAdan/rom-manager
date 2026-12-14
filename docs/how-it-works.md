@@ -68,13 +68,14 @@ only on pages that shut other sites out (`isolation.ts`), so every page is sent
 that way. Nothing here may be loaded from another site: give it a route of ours.
 
 The Apple TV has no browser, so it has an app of its own in `tv/`
-([tv/README.md](../tv/README.md)): the same three emulators, at the same
-versions, with couch mode's shelves around them. To the server it's another
-device. It signs in with a code, reads `/api/couch`, and uses the same routes
-for sessions and saves as a browser does.
+([tv/README.md](../tv/README.md)): the same emulators, at the same versions,
+with couch mode's shelves around them. To the server it's another device. It
+signs in with a code, reads `/api/couch`, and uses the same routes for sessions
+and saves as a browser does.
 
-The Apple TV can't play PSP games. `/api/couch` leaves out systems without
-`isOnTv`, since the app can't open a library with one it doesn't know.
+The app says which systems it plays (`/api/couch?plays=GBA,PSP`) and only hears of
+those, since it can't open a library with one it doesn't know. The app on
+someone's TV may be older than the server.
 
 Adding a system: add its core to `public/emulatorjs/data/cores`, then one entry
 in `app/lib/systems.ts`. For the Apple TV as well, add the core to
@@ -89,8 +90,8 @@ take longer than the server allows a request. Coming down, React Router holds on
 to everything it has sent until an answer is finished, which for a whole disc
 is over a gigabyte of the server's memory.
 
-A browser keeps the last three discs it played, so only the first start waits
-for the download.
+A browser keeps the last three discs it played, and so does the Apple TV, so only
+the first start waits for the download.
 
 # Where it could go next
 
@@ -103,11 +104,9 @@ Roughly in order of how much they'd add for the effort.
 2. **More systems.** NES, Genesis and N64 need only a core and an entry in
    `systems.ts`. PlayStation can use what the PSP does for discs, and needs a
    way to tell its discs from others (`psp-disc.ts`).
-3. **PSP on the Apple TV.** Needs the core built for tvOS, and drawing by the
-   graphics chip, which the three cores there now do without.
-4. **Playing together.** EmulatorJS has netplay. Across two homes on one tailnet
+3. **Playing together.** EmulatorJS has netplay. Across two homes on one tailnet
    there's no NAT to fight.
-5. **Backups the server does itself,** with a page that shows the last one.
+4. **Backups the server does itself,** with a page that shows the last one.
 6. **Streaming for what a browser can't emulate** (GameCube, PS2, PC games).
    [Sunshine and Moonlight](https://github.com/LizardByte/Sunshine) already do
    this well over Tailscale. The idea would be to launch those from the same

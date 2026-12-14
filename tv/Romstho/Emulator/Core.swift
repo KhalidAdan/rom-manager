@@ -1,5 +1,4 @@
 import Foundation
-import IOSurface
 
 /// One emulator core with one game in it: mGBA, Gambatte, Snes9x or PPSSPP, the
 /// same ones the browser plays with, at the same versions (tv/build-cores.sh).
@@ -24,20 +23,16 @@ final class Core {
     struct Picture {
         enum Colours { case rgb565, rgb555, rgb888 }
 
-        enum Paint {
-            /// Worked out by the processor, a pixel at a time.
-            case pixels(Data, bytesPerRow: Int, colours: Colours)
-            /// Drawn by the graphics chip, and still in its hands.
-            case surface(IOSurfaceRef)
-        }
-
-        var paint: Paint
+        var pixels: Data
         var width: Int
         var height: Int
+        var bytesPerRow: Int
+        var colours: Colours
     }
 
     /// The last frame drawn. A core that has nothing new to show leaves it as it is.
-    private(set) var picture: Picture?
+    var picture: Picture? { canvas?.picture ?? drawn }
+    private var drawn: Picture?
     /// How wide the picture should look for its height, which isn't always its pixels: a SNES drew for a 4:3 TV.
     private(set) var aspect = 4.0 / 3
     private(set) var framesPerSecond = 60.0
@@ -60,7 +55,7 @@ final class Core {
 
     /// For a core that draws with the graphics chip: how it asked to, and what it draws on.
     private var drawing: retro_hw_render_callback?
-    private var canvas: Canvas?
+    private(set) var canvas: Canvas?
     /// Pictures still to be kept to ourselves, because they come out wrong.
     private var spoiled = 0
     /// Whether it has made any sound, even silence. Only a machine that is up and running does.
@@ -253,14 +248,14 @@ final class Core {
         // No pixels means the same picture again
         guard let pixels else { return }
         guard let canvas else {
-            picture = Picture(paint: .pixels(Data(bytes: pixels, count: bytesPerRow * height), bytesPerRow: bytesPerRow, colours: colours), width: width, height: height)
+            drawn = Picture(pixels: Data(bytes: pixels, count: bytesPerRow * height), width: width, height: height, bytesPerRow: bytesPerRow, colours: colours)
             return
         }
         // Not really pixels: that it has finished drawing them
         if spoiled > 0 {
             spoiled -= 1
         } else if isUp {
-            picture = Picture(paint: .surface(canvas.finished()), width: width, height: height)
+            canvas.finished()
         }
     }
 
