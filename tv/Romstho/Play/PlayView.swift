@@ -119,10 +119,11 @@ private struct PlayWords: View {
     var body: some View {
         ZStack {
             switch sitting.phase {
-            case .loading(let message, let canSkip):
+            case .loading(let message, let detail, let canSkip):
                 VStack(spacing: 36) {
                     ProgressView()
                     Text(message).font(.romstho(40)).foregroundStyle(Color.quiet)
+                    if let detail { Text(detail).font(.romstho(30)).monospacedDigit().foregroundStyle(Color.quiet) }
                     if canSkip { Button("Don't wait") { sitting.skipHandover() } }
                 }
             case .conflict(let conflict):

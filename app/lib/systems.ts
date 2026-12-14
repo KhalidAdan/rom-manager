@@ -9,8 +9,6 @@ type SystemInfo = {
   saveDirectory: string;
   /** Its games are discs: too big for the database, so kept as files. */
   isOnDisc?: true;
-  /** The Apple TV app can play it. It can't open a shelf with a system it doesn't know. */
-  isOnTv?: true;
 };
 
 // Order here is the order rows appear in on the explore and couch pages.
@@ -20,14 +18,12 @@ export const SYSTEMS: SystemInfo[] = [
     extensions: [".gba"],
     core: "mgba",
     saveDirectory: "mGBA",
-    isOnTv: true,
   },
   {
     title: "SNES",
     extensions: [".sfc", ".smc"],
     core: "snes9x",
     saveDirectory: "Snes9x",
-    isOnTv: true,
   },
   {
     title: "PSP",
@@ -41,14 +37,12 @@ export const SYSTEMS: SystemInfo[] = [
     extensions: [".gbc"],
     core: "gambatte",
     saveDirectory: "Gambatte",
-    isOnTv: true,
   },
   {
     title: "GB",
     extensions: [".gb"],
     core: "gambatte",
     saveDirectory: "Gambatte",
-    isOnTv: true,
   },
 ];
 

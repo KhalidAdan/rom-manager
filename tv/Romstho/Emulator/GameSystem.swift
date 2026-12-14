@@ -2,7 +2,7 @@ import Foundation
 
 /// The consoles ROMSTHO plays, and the core that plays each, as the server
 /// and the browser have them (app/lib/systems.ts).
-enum GameSystem: String, Codable {
+enum GameSystem: String, Codable, CaseIterable {
     case gba = "GBA"
     case snes = "SNES"
     case gbc = "GBC"
@@ -29,6 +29,9 @@ enum GameSystem: String, Codable {
         case .psp: ".iso"
         }
     }
+
+    /// Its games are far too big to have in memory.
+    var isOnDisc: Bool { self == .psp }
 
     /// Whether its stick is something else than its arrows. On the others it does what the arrows do.
     var hasStick: Bool { self == .psp }

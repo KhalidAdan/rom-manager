@@ -9,7 +9,7 @@ final class Walk: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "app.romstho.tv")
     private let remote = XCUIRemote.shared
     /// How many games are on each shelf.
-    private let shelves = [12, 50, 12, 11]
+    private let shelves = [12, 50, 12, 3, 11]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -92,18 +92,18 @@ final class Walk: XCTestCase {
     // MARK: The walks
 
     func testEveryPressIsOneStep() {
-        var shelf = 0, places = [0, 0, 0, 0]
+        var shelf = 0, places = shelves.map { _ in 0 }
         func step(_ button: XCUIRemote.Button) {
             switch button {
             case .up: shelf = max(shelf - 1, 0)
-            case .down: shelf = min(shelf + 1, 3)
+            case .down: shelf = min(shelf + 1, shelves.count - 1)
             case .left: places[shelf] = max(places[shelf] - 1, 0)
             default: places[shelf] = min(places[shelf] + 1, shelves[shelf] - 1)
             }
         }
 
         // Down to the last shelf and back, then the same from the middle of a long one
-        var presses: [XCUIRemote.Button] = [.down, .down, .down, .up, .up, .up, .down]
+        var presses: [XCUIRemote.Button] = [.down, .down, .down, .down, .up, .up, .up, .up, .down]
         presses += Array(repeating: .right, count: 9) + [.down, .up, .down, .down, .up, .up, .up]
         // Then anywhere, the same way each time
         var seed: UInt64 = 42
